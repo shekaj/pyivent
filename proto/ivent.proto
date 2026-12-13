@@ -1,0 +1,240 @@
+// Wire protocol for local LAN control of i-Vent ventilation devices (UDP port 1028).
+//
+// Uses proto2 because the wire protocol relies on explicit field presence:
+// zero values in Rpc headers and RemoteControl are serialized explicitly, and
+// optional fields (such as RemoteControl fields 7-9 on empty groups) may be omitted.
+syntax = "proto2";
+
+package pyivent;
+
+// Top-level UDP datagram envelope.
+message Datagram {
+  // Message type (1=seek, 2=hello, 6=group_state, 0x0101..0x1112=request, 0x8101..0x81FF=response).
+  optional uint32 type = 1;
+  // Protocol version (always 1).
+  optional uint32 version = 2;
+
+  oneof payload {
+    Announce announce = 3;
+    Rpc rpc = 4;
+  }
+}
+
+// Broadcast / unsolicited discovery and state-push envelope (types 1, 2, 6).
+message Announce {
+  optional fixed64 location_id = 1;
+
+  oneof payload {
+    Hello hello = 2;
+    Seeker seeker = 3;
+    GroupState group_state = 5;
+  }
+}
+
+// Discovery seek sent by client (type 1).
+message Seeker {
+  optional fixed64 node_id = 1; // 0 for client/app
+  optional fixed32 ip = 2;      // IPv4 bytes in network order stored in LE fixed32
+}
+
+// Master beacon / reply to seek (type 2).
+message Hello {
+  optional uint64 stamp = 1;    // Stable unix timestamp
+  optional fixed64 mac = 2;     // 6 MAC bytes in display order (LE uint64)
+  optional fixed32 ip = 3;      // IPv4 bytes in network order stored in LE fixed32
+}
+
+// Broadcast group remote-control update (type 6).
+message GroupState {
+  optional RemoteControl remote = 1;
+  optional fixed32 group_id = 2;
+}
+
+// Request/response RPC envelope.
+message Rpc {
+  optional fixed64 location_id = 1;
+  optional fixed32 request_id = 2;
+  optional uint32 reserved = 3;     // Always 0
+  optional uint64 source_node = 4;  // 0 for client, master MAC int for master
+  optional uint64 dest_node = 5;    // Master MAC int for client, 0 for master
+  optional uint64 unix_seconds = 6;
+  optional uint32 direction = 7;    // 2 = client request, 1 = master response
+
+  oneof body {
+    MasterInfo master_info = 65;          // 0x8101 response
+    Telemetry telemetry = 67;             // 0x8102 response
+    Ack ack = 77;                         // 0x81FF response
+    PageQuery group_list_request = 79;    // 0x010B request
+    GroupList group_list = 80;            // 0x810B response
+    PageQuery device_list_request = 81;   // 0x010C request
+    DeviceList device_list = 82;          // 0x810C response
+    ModifyGroup modify_group = 88;        // 0x1112 request
+    Empty network_hash_request = 96;      // 0x0117 request
+    NetworkHash network_hash = 97;        // 0x8117 response
+    Empty time_config_request = 99;       // 0x0119 request
+    TimeConfig time_config = 100;         // 0x8119 response
+  }
+}
+
+message Empty {}
+
+// Offset/limit query used for GroupList (79) and DeviceList (81) requests.
+message PageQuery {
+  optional uint32 offset = 1;
+  optional uint32 limit = 2;
+}
+
+// Write acknowledgement (field 77, type 0x81FF).
+message Ack {
+  optional uint32 status = 1; // 0 on success
+}
+
+// Location state change hash (field 97, type 0x8117).
+message NetworkHash {
+  optional fixed64 hash = 1;
+}
+
+// Master identity and readings (field 65, type 0x8101).
+message MasterInfo {
+  optional fixed64 mac = 1;
+  optional uint32 flag = 2;
+  optional fixed32 zero_3 = 3;
+  optional uint32 zero_4 = 4;
+  optional uint32 role = 5;
+  optional uint32 firmware_version = 6;
+  optional string version_string = 7;
+  optional string build = 8;
+  optional string name = 9;
+  optional MasterReadings readings = 10;
+  optional uint32 zero_13 = 13;
+}
+
+// Unmapped master readings (13 signed varints).
+message MasterReadings {
+  optional int64 field_1 = 1;
+  optional int64 field_2 = 2;
+  optional int64 field_3 = 3;
+  optional int64 field_4 = 4;
+  optional int64 field_5 = 5;
+  optional int64 field_6 = 6;
+  optional int64 field_7 = 7;
+  optional int64 field_8 = 8;
+  optional int64 field_9 = 9;
+  optional int64 field_10 = 10;
+  optional int64 field_11 = 11;
+  optional int64 field_12 = 12;
+  optional int64 field_13 = 13;
+}
+
+// Unmapped master telemetry (field 67, type 0x8102).
+message Telemetry {
+  optional int64 field_1 = 1;
+  optional int64 field_2 = 2;
+  optional int64 field_3 = 3;
+  optional int64 field_4 = 4;
+  optional int64 field_6 = 6;
+  optional int64 field_7 = 7;
+  optional int64 field_8 = 8;
+  optional int64 field_9 = 9;
+  optional int64 field_10 = 10;
+  optional int64 field_11 = 11;
+  optional int64 field_14 = 14;
+  optional int64 field_15 = 15;
+  optional int64 field_16 = 16;
+  optional int64 field_17 = 17;
+  optional int64 field_18 = 18;
+  optional int64 field_19 = 19;
+  optional int64 field_20 = 20;
+  optional int64 field_21 = 21;
+  optional int64 field_22 = 22;
+  optional int64 field_23 = 23;
+  optional int64 field_24 = 24;
+}
+
+// POSIX time zone config (field 100, type 0x8119).
+message TimeConfig {
+  optional TimeZone zone = 1;
+}
+
+message TimeZone {
+  optional uint32 flag_1 = 1;
+  optional string tz = 2;
+  optional uint32 flag_3 = 3;
+  optional uint32 flag_4 = 4;
+}
+
+// All groups in the location (field 80, type 0x810B).
+message GroupList {
+  optional uint32 count = 1;
+  repeated Group groups = 2;
+}
+
+message Group {
+  optional fixed32 id = 1;
+  optional string name = 2;
+  optional RemoteControl remote = 3;
+  optional GroupProfile profile = 4;
+  optional uint32 live_cycle_a = 5;
+  optional uint32 live_cycle_b = 6;
+  optional uint32 trailing = 7;
+}
+
+message GroupProfile {
+  optional uint32 special_mode_duration = 1;
+  optional uint32 heat_recovery_cycle_1 = 2;
+  optional uint32 heat_recovery_cycle_2 = 3;
+  optional uint32 heat_recovery_cycle_3 = 4;
+  optional uint32 heat_recovery_cycle_4 = 5;
+  optional uint32 heat_recovery_cycle_5 = 6;
+  optional uint32 heat_recovery_cycle_6 = 7;
+  optional uint32 field_8 = 8;
+  optional uint32 field_9 = 9;
+  optional uint32 field_10 = 10;
+  optional uint32 field_11 = 11;
+  optional uint32 bypass_period = 12;
+  optional uint32 field_13 = 13;
+  optional uint32 field_14 = 14;
+  optional uint32 field_15 = 15;
+  optional uint32 field_16 = 16;
+  optional uint32 field_17 = 17;
+  optional uint32 field_18 = 18;
+}
+
+// All devices in the location (field 82, type 0x810C).
+message DeviceList {
+  optional uint32 count = 1;
+  repeated Device devices = 2;
+}
+
+message Device {
+  optional fixed64 mac = 1;
+  optional fixed32 group_id = 2;
+  // Two's-complement negative varint (dBm, e.g. -50, -72), not zigzag sint64.
+  optional int32 rssi = 3;
+  optional bool alive = 4;
+  optional bool reverse_flow = 6;
+  optional string name = 7;
+  optional uint32 firmware_version = 10;
+  optional fixed32 ip = 11;
+  optional uint32 status = 12;
+}
+
+// Group remote-control state (embedded in Group, GroupState, ModifyGroup).
+message RemoteControl {
+  optional uint32 special_mode = 1;              // 0=off, 1=Boost, 2=Snooze, 3=Night
+  optional uint32 work_mode = 2;                 // 0=off, 0x10..0x12=HeatRecovery, 0x20..0x22=Bypass
+  optional uint32 bypass_rotation = 3;           // 1=BypassForward, 2=BypassReverse
+  optional uint32 remote_control_work_mode = 4;  // 1=Normal (HeatRecovery), 2=Bypass
+  optional uint32 remote_control_speed = 5;      // 1=low, 2=medium, 3=high
+  optional uint64 special_mode_ends_at = 6;
+  optional uint64 work_mode_changed_at = 7;
+  optional uint32 current_mode_duration_in = 8;
+  optional uint32 current_mode_duration_out = 9;
+}
+
+// Group write payload (field 88, type 0x1112).
+message ModifyGroup {
+  optional fixed32 group_id = 1;
+  optional RemoteControl remote = 8;
+  optional fixed64 mask = 99; // 0x102 for group_id + remote
+}
