@@ -248,3 +248,11 @@ class GroupStateUpdate:
     location_id: int
     group_id: int
     remote: RemoteControl
+
+
+@dataclass(frozen=True, slots=True)
+class AutoDiscoverResult:
+    """First valid GroupState captured while listening for an unknown location."""
+
+    location_id: int
+    source_host: str

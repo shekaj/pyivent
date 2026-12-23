@@ -6,7 +6,7 @@ Designed to be used for Home Assistant integration: pure `asyncio`, injectable r
 
 ## Features
 
-- **Auto discovery**: given a location, find its groups and devices on the local network.
+- **Auto discovery**: listen for the first valid GroupState when the location id is unknown, or Seek and Hello when the location id is already known.
 - **Remote control**: power, speed, mode, and airflow direction. Reads device diagnostic information. Not the full surface.
 - **Local only**: talks to the primary node on your LAN and does not connect to any cloud.
 
@@ -17,6 +17,29 @@ Designed to be used for Home Assistant integration: pure `asyncio`, injectable r
 - `protoc` (`libprotoc 30.x`, only needed when regenerating bindings from `proto/ivent.proto`)
 
 ## Usage
+
+### Listen for an unknown location
+
+`auto_discover` waits for the first valid type-6 GroupState and returns that datagram's location id and IPv4 source host. It does not construct `IVentClient` and does not send a Seek. `timeout` and `sock` are required. The caller creates and binds the socket. `auto_discover` never creates or duplicates a socket. After the listen starts, closing follows `IVentClient.close()`: `UdpTransport.close()` releases that socket. If the listen never started, the socket stays open. A wait that ends with no valid GroupState raises `TimeoutError`.
+
+This is distinct from `IVentClient.discover()`, which needs a known location id, sends a type-1 Seek, and waits for Hello.
+
+```python
+import asyncio
+from pyivent import auto_discover, create_udp_socket
+
+
+async def main() -> None:
+    sock = create_udp_socket(("0.0.0.0", 1028))
+    try:
+        capture = await auto_discover(timeout=120, sock=sock)
+        print(f"Location {capture.location_id} from {capture.source_host}")
+    finally:
+        sock.close()
+
+
+asyncio.run(main())
+```
 
 ### Basic async client
 

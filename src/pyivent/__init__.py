@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pyivent.client import IVentClient
+from pyivent.discover import auto_discover
 from pyivent.exceptions import (
     IVentAckError,
     IVentConnectionError,
@@ -12,6 +13,7 @@ from pyivent.exceptions import (
 )
 from pyivent.models import (
     DEFAULT_PORT,
+    AutoDiscoverResult,
     BypassRotation,
     Device,
     FanSpeed,
@@ -33,6 +35,7 @@ __version__ = "0.1.1"
 
 __all__ = [
     "DEFAULT_PORT",
+    "AutoDiscoverResult",
     "BypassRotation",
     "Device",
     "FanSpeed",
@@ -55,5 +58,6 @@ __all__ = [
     "WorkMode",
     "WorkModeFamily",
     "__version__",
+    "auto_discover",
     "create_udp_socket",
 ]
