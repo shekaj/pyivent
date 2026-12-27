@@ -11,6 +11,7 @@ from pyivent._proto import ivent_pb2
 from pyivent.exceptions import IVentProtocolError
 from pyivent.models import (
     MODIFY_GROUP_REMOTE_MASK,
+    SLAVE_PING_FLAG,
     BypassRotation,
     Device,
     FanSpeed,
@@ -45,6 +46,7 @@ class MessageType(IntEnum):
     DEVICE_LIST_REQ = 0x010C
     NETWORK_HASH_REQ = 0x0117
     TIME_CONFIG_REQ = 0x0119
+    SLAVE_PING_REQ = 0x110A
     MODIFY_GROUP_REQ = 0x1112
 
     MASTER_INFO_RESP = 0x8101
@@ -126,7 +128,7 @@ def _new_rpc_datagram(
     *,
     location_id: int,
     request_id: int,
-    master_mac: str,
+    dest_mac: str,
     unix_seconds: int,
 ) -> ivent_pb2.Datagram:
     return ivent_pb2.Datagram(
@@ -137,7 +139,7 @@ def _new_rpc_datagram(
             request_id=request_id,
             reserved=0,
             source_node=0,
-            dest_node=mac_to_int(master_mac),
+            dest_node=mac_to_int(dest_mac),
             unix_seconds=unix_seconds,
             direction=RPC_DIRECTION_REQUEST,
         ),
@@ -156,7 +158,7 @@ def encode_master_info_request(
         MessageType.MASTER_INFO_REQ,
         location_id=location_id,
         request_id=request_id,
-        master_mac=master_mac,
+        dest_mac=master_mac,
         unix_seconds=unix_seconds,
     )
     return datagram.SerializeToString()
@@ -176,7 +178,7 @@ def encode_group_list_request(
         MessageType.GROUP_LIST_REQ,
         location_id=location_id,
         request_id=request_id,
-        master_mac=master_mac,
+        dest_mac=master_mac,
         unix_seconds=unix_seconds,
     )
     datagram.rpc.group_list_request.offset = offset
@@ -198,7 +200,7 @@ def encode_device_list_request(
         MessageType.DEVICE_LIST_REQ,
         location_id=location_id,
         request_id=request_id,
-        master_mac=master_mac,
+        dest_mac=master_mac,
         unix_seconds=unix_seconds,
     )
     datagram.rpc.device_list_request.offset = offset
@@ -218,7 +220,7 @@ def encode_network_hash_request(
         MessageType.NETWORK_HASH_REQ,
         location_id=location_id,
         request_id=request_id,
-        master_mac=master_mac,
+        dest_mac=master_mac,
         unix_seconds=unix_seconds,
     )
     datagram.rpc.network_hash_request.SetInParent()
@@ -237,10 +239,30 @@ def encode_time_config_request(
         MessageType.TIME_CONFIG_REQ,
         location_id=location_id,
         request_id=request_id,
-        master_mac=master_mac,
+        dest_mac=master_mac,
         unix_seconds=unix_seconds,
     )
     datagram.rpc.time_config_request.SetInParent()
+    return datagram.SerializeToString()
+
+
+def encode_slave_ping_request(
+    *,
+    location_id: int,
+    request_id: int,
+    device_mac: str,
+    unix_seconds: int,
+    flag: int = SLAVE_PING_FLAG,
+) -> bytes:
+    """Build a 0x110A SlavePing (identify) request datagram for a device."""
+    datagram = _new_rpc_datagram(
+        MessageType.SLAVE_PING_REQ,
+        location_id=location_id,
+        request_id=request_id,
+        dest_mac=device_mac,
+        unix_seconds=unix_seconds,
+    )
+    datagram.rpc.slave_ping.flag = flag
     return datagram.SerializeToString()
 
 
@@ -303,7 +325,7 @@ def encode_modify_group_request(
         MessageType.MODIFY_GROUP_REQ,
         location_id=location_id,
         request_id=request_id,
-        master_mac=master_mac,
+        dest_mac=master_mac,
         unix_seconds=unix_seconds,
     )
     datagram.rpc.modify_group.group_id = group_id

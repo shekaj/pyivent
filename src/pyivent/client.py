@@ -22,6 +22,7 @@ from pyivent.codec import (
     encode_modify_group_request,
     encode_network_hash_request,
     encode_seek,
+    encode_slave_ping_request,
     encode_time_config_request,
     group_list_from_proto,
     group_state_from_proto,
@@ -291,9 +292,33 @@ class IVentClient:
         if rpc.ack.status != 0:
             raise IVentAckError(rpc.ack.status)
 
-    def _require_master(self) -> tuple[str, str]:
+    async def identify_device(self, device: Device) -> None:
+        """Blink/identify a device via SlavePing (0x110A); unicast to device.ip."""
+        if not device.ip or device.ip in {"0.0.0.0", "255.255.255.255"}:
+            raise IVentConnectionError(
+                f"Device {device.mac} has no usable LAN IP for identify"
+            )
+        rpc = await self._rpc_call(
+            build_request=lambda req_id, mac, now: encode_slave_ping_request(
+                location_id=self.location_id,
+                request_id=req_id,
+                device_mac=mac,
+                unix_seconds=now,
+            ),
+            expected_type=MessageType.ACK_RESP,
+            expected_body="ack",
+            host=device.ip,
+            dest_mac=device.mac,
+        )
+        if rpc.ack.status != 0:
+            raise IVentAckError(rpc.ack.status)
+
+    def _require_connected(self) -> None:
         if not self.is_connected:
             raise IVentConnectionError("Client is not started; call start() first")
+
+    def _require_master(self) -> tuple[str, str]:
+        self._require_connected()
         if self.master_ip is None or self.master_mac is None:
             raise IVentConnectionError(
                 "Master endpoint unknown; call discover() or pass "
@@ -313,10 +338,16 @@ class IVentClient:
         build_request: Callable[[int, str, int], bytes],
         expected_type: MessageType,
         expected_body: str,
+        host: str | None = None,
+        dest_mac: str | None = None,
     ) -> ivent_pb2.Rpc:
-        master_ip, master_mac = self._require_master()
+        if host is None or dest_mac is None:
+            host, dest_mac = self._require_master()
+        else:
+            self._require_connected()
+
         loop = self._loop or asyncio.get_running_loop()
-        target = (master_ip, self.port)
+        target = (host, self.port)
 
         attempts = self._retries + 1
         last_err: TimeoutError | None = None
@@ -325,7 +356,7 @@ class IVentClient:
             request_id = self._next_request_id()
             future: asyncio.Future[ivent_pb2.Datagram] = loop.create_future()
             self._pending[request_id] = future
-            payload = build_request(request_id, master_mac, self._clock())
+            payload = build_request(request_id, dest_mac, self._clock())
 
             try:
                 self._transport.send(payload, target)

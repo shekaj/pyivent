@@ -9,7 +9,7 @@ package pyivent;
 
 // Top-level UDP datagram envelope.
 message Datagram {
-  // Message type (1=seek, 2=hello, 6=group_state, 0x0101..0x1112=request, 0x8101..0x81FF=response).
+  // Message type (1=seek, 2=hello, 6=group_state, 0x0101..0x1112 / 0x110A=request, 0x8101..0x81FF=response).
   optional uint32 type = 1;
   // Protocol version (always 1).
   optional uint32 version = 2;
@@ -63,7 +63,8 @@ message Rpc {
   oneof body {
     MasterInfo master_info = 65;          // 0x8101 response
     Telemetry telemetry = 67;             // 0x8102 response
-    Ack ack = 77;                         // 0x81FF response
+    Ack ack = 77;                         // 0x81FF response (ModifyGroup, SlavePing)
+    SlavePing slave_ping = 78;            // 0x110A request
     PageQuery group_list_request = 79;    // 0x010B request
     GroupList group_list = 80;            // 0x810B response
     PageQuery device_list_request = 81;   // 0x010C request
@@ -87,6 +88,12 @@ message PageQuery {
 // Write acknowledgement (field 77, type 0x81FF).
 message Ack {
   optional uint32 status = 1; // 0 on success
+}
+
+// Identify / find-device request (field 78, type 0x110A). Unicast to the device.
+message SlavePing {
+  // Observed as 1 for the app's identify action; other values unknown.
+  optional uint32 flag = 1;
 }
 
 // Location state change hash (field 97, type 0x8117).

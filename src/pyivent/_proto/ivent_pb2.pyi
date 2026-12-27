@@ -57,7 +57,7 @@ class GroupState(_message.Message):
     def __init__(self, remote: _Optional[_Union[RemoteControl, _Mapping]] = ..., group_id: _Optional[int] = ...) -> None: ...
 
 class Rpc(_message.Message):
-    __slots__ = ("location_id", "request_id", "reserved", "source_node", "dest_node", "unix_seconds", "direction", "master_info", "telemetry", "ack", "group_list_request", "group_list", "device_list_request", "device_list", "modify_group", "network_hash_request", "network_hash", "time_config_request", "time_config")
+    __slots__ = ("location_id", "request_id", "reserved", "source_node", "dest_node", "unix_seconds", "direction", "master_info", "telemetry", "ack", "slave_ping", "group_list_request", "group_list", "device_list_request", "device_list", "modify_group", "network_hash_request", "network_hash", "time_config_request", "time_config")
     LOCATION_ID_FIELD_NUMBER: _ClassVar[int]
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
     RESERVED_FIELD_NUMBER: _ClassVar[int]
@@ -68,6 +68,7 @@ class Rpc(_message.Message):
     MASTER_INFO_FIELD_NUMBER: _ClassVar[int]
     TELEMETRY_FIELD_NUMBER: _ClassVar[int]
     ACK_FIELD_NUMBER: _ClassVar[int]
+    SLAVE_PING_FIELD_NUMBER: _ClassVar[int]
     GROUP_LIST_REQUEST_FIELD_NUMBER: _ClassVar[int]
     GROUP_LIST_FIELD_NUMBER: _ClassVar[int]
     DEVICE_LIST_REQUEST_FIELD_NUMBER: _ClassVar[int]
@@ -87,6 +88,7 @@ class Rpc(_message.Message):
     master_info: MasterInfo
     telemetry: Telemetry
     ack: Ack
+    slave_ping: SlavePing
     group_list_request: PageQuery
     group_list: GroupList
     device_list_request: PageQuery
@@ -96,7 +98,7 @@ class Rpc(_message.Message):
     network_hash: NetworkHash
     time_config_request: Empty
     time_config: TimeConfig
-    def __init__(self, location_id: _Optional[int] = ..., request_id: _Optional[int] = ..., reserved: _Optional[int] = ..., source_node: _Optional[int] = ..., dest_node: _Optional[int] = ..., unix_seconds: _Optional[int] = ..., direction: _Optional[int] = ..., master_info: _Optional[_Union[MasterInfo, _Mapping]] = ..., telemetry: _Optional[_Union[Telemetry, _Mapping]] = ..., ack: _Optional[_Union[Ack, _Mapping]] = ..., group_list_request: _Optional[_Union[PageQuery, _Mapping]] = ..., group_list: _Optional[_Union[GroupList, _Mapping]] = ..., device_list_request: _Optional[_Union[PageQuery, _Mapping]] = ..., device_list: _Optional[_Union[DeviceList, _Mapping]] = ..., modify_group: _Optional[_Union[ModifyGroup, _Mapping]] = ..., network_hash_request: _Optional[_Union[Empty, _Mapping]] = ..., network_hash: _Optional[_Union[NetworkHash, _Mapping]] = ..., time_config_request: _Optional[_Union[Empty, _Mapping]] = ..., time_config: _Optional[_Union[TimeConfig, _Mapping]] = ...) -> None: ...
+    def __init__(self, location_id: _Optional[int] = ..., request_id: _Optional[int] = ..., reserved: _Optional[int] = ..., source_node: _Optional[int] = ..., dest_node: _Optional[int] = ..., unix_seconds: _Optional[int] = ..., direction: _Optional[int] = ..., master_info: _Optional[_Union[MasterInfo, _Mapping]] = ..., telemetry: _Optional[_Union[Telemetry, _Mapping]] = ..., ack: _Optional[_Union[Ack, _Mapping]] = ..., slave_ping: _Optional[_Union[SlavePing, _Mapping]] = ..., group_list_request: _Optional[_Union[PageQuery, _Mapping]] = ..., group_list: _Optional[_Union[GroupList, _Mapping]] = ..., device_list_request: _Optional[_Union[PageQuery, _Mapping]] = ..., device_list: _Optional[_Union[DeviceList, _Mapping]] = ..., modify_group: _Optional[_Union[ModifyGroup, _Mapping]] = ..., network_hash_request: _Optional[_Union[Empty, _Mapping]] = ..., network_hash: _Optional[_Union[NetworkHash, _Mapping]] = ..., time_config_request: _Optional[_Union[Empty, _Mapping]] = ..., time_config: _Optional[_Union[TimeConfig, _Mapping]] = ...) -> None: ...
 
 class Empty(_message.Message):
     __slots__ = ()
@@ -115,6 +117,12 @@ class Ack(_message.Message):
     STATUS_FIELD_NUMBER: _ClassVar[int]
     status: int
     def __init__(self, status: _Optional[int] = ...) -> None: ...
+
+class SlavePing(_message.Message):
+    __slots__ = ("flag",)
+    FLAG_FIELD_NUMBER: _ClassVar[int]
+    flag: int
+    def __init__(self, flag: _Optional[int] = ...) -> None: ...
 
 class NetworkHash(_message.Message):
     __slots__ = ("hash",)

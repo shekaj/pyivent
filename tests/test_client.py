@@ -10,7 +10,9 @@ import pytest
 
 from pyivent import (
     BypassRotation,
+    Device,
     FanSpeed,
+    FirmwareVersion,
     GroupStateUpdate,
     Hello,
     IVentAckError,
@@ -39,6 +41,7 @@ LOCATION_ID = 0x1122334455667788
 MASTER_MAC = "02:00:00:00:00:01"
 SLAVE_MAC = "02:00:00:00:00:02"
 MASTER_IP = "192.0.2.10"
+SLAVE_IP = "192.0.2.11"
 CLIENT_IP = "192.0.2.20"
 GROUP_ID = 0xAABBCCDD
 
@@ -104,6 +107,7 @@ class MockMaster:
             current_mode_duration_out=65,
         )
         self.received_modify: list[ivent_pb2.ModifyGroup] = []
+        self.received_slave_pings: list[ivent_pb2.SlavePing] = []
         self.override_response: Callable[[ivent_pb2.Datagram], bytes] | None = None
 
     def handle(
@@ -270,6 +274,18 @@ class MockMaster:
                 # Mirror master burst: 3 identical copies
                 for _ in range(3):
                     bus.deliver(push)
+        elif dg.type == int(MessageType.SLAVE_PING_REQ):
+            self.received_slave_pings.append(rpc.slave_ping)
+            bus.deliver(
+                ivent_pb2.Datagram(
+                    type=int(MessageType.ACK_RESP),
+                    version=PROTOCOL_VERSION,
+                    rpc=ivent_pb2.Rpc(
+                        **base_rpc,
+                        ack=ivent_pb2.Ack(status=self.ack_status),
+                    ),
+                ).SerializeToString()
+            )
 
 
 def _wire_mock_network(
@@ -430,6 +446,60 @@ async def test_client_retries_ack_errors_and_timeouts(
             await client.get_network_hash()
     finally:
         await client.close()
+
+
+async def test_client_identify_device(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    master = MockMaster()
+    buses, mock_sock = _wire_mock_network(monkeypatch, master)
+    device = Device(
+        mac=SLAVE_MAC,
+        group_id=GROUP_ID,
+        rssi=-65,
+        alive=True,
+        reverse_flow=False,
+        name="Living Room",
+        firmware_version=FirmwareVersion.from_int(204070000),
+        ip=SLAVE_IP,
+        status=1024,
+    )
+
+    async with IVentClient(
+        LOCATION_ID,
+        sock=mock_sock,
+        timeout=0.5,
+        retries=0,
+        clock=lambda: 1700000000,
+    ) as client:
+        # Identify does not require master discovery — only a Device with IP.
+        await client.identify_device(device)
+        assert len(master.received_slave_pings) == 1
+        assert master.received_slave_pings[0].flag == 1
+        assert buses[0].sent[-1][1] == (SLAVE_IP, 1028)
+        sent = decode_datagram(buses[0].sent[-1][0])
+        assert sent.type == int(MessageType.SLAVE_PING_REQ)
+        assert sent.rpc.dest_node == mac_to_int(SLAVE_MAC)
+
+        with pytest.raises(IVentConnectionError, match="no usable LAN IP"):
+            await client.identify_device(
+                Device(
+                    mac=SLAVE_MAC,
+                    group_id=GROUP_ID,
+                    rssi=-65,
+                    alive=True,
+                    reverse_flow=False,
+                    name="Living Room",
+                    firmware_version=FirmwareVersion.from_int(204070000),
+                    ip="0.0.0.0",
+                    status=1024,
+                )
+            )
+
+        master.ack_status = 3
+        with pytest.raises(IVentAckError) as exc_info:
+            await client.identify_device(device)
+        assert exc_info.value.status == 3
 
 
 async def test_client_protocol_mismatch_errors(

@@ -16,6 +16,7 @@ from pyivent.codec import (
     encode_modify_group_request,
     encode_network_hash_request,
     encode_seek,
+    encode_slave_ping_request,
     encode_time_config_request,
     fixed32_to_ipv4,
     group_list_from_proto,
@@ -32,6 +33,7 @@ from pyivent.codec import (
 from pyivent.exceptions import IVentProtocolError
 from pyivent.models import (
     MODIFY_GROUP_REMOTE_MASK,
+    SLAVE_PING_FLAG,
     BypassRotation,
     FanSpeed,
     FirmwareVersion,
@@ -165,6 +167,20 @@ def test_rpc_request_encoders_preserve_explicit_zeros_and_empty_bodies() -> None
     )
     assert dg.type == int(MessageType.TIME_CONFIG_REQ)
     assert dg.rpc.WhichOneof("body") == "time_config_request"
+
+    # SlavePing / identify (dest_node is the device MAC)
+    dg = decode_datagram(
+        encode_slave_ping_request(
+            location_id=LOCATION_ID,
+            request_id=5,
+            device_mac=SLAVE_MAC,
+            unix_seconds=1700000005,
+        )
+    )
+    assert dg.type == int(MessageType.SLAVE_PING_REQ)
+    assert dg.rpc.dest_node == mac_to_int(SLAVE_MAC)
+    assert dg.rpc.WhichOneof("body") == "slave_ping"
+    assert dg.rpc.slave_ping.flag == SLAVE_PING_FLAG
 
 
 def test_modify_group_request_encodes_explicit_zeros_and_mask() -> None:
