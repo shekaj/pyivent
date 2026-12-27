@@ -224,6 +224,7 @@ message Device {
   optional string name = 7;
   optional uint32 firmware_version = 10;
   optional fixed32 ip = 11;
+  // Bitfield: 0x400 = filter dirty. Other bits unmapped.
   optional uint32 status = 12;
 }
 

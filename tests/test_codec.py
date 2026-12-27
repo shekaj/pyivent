@@ -37,6 +37,7 @@ from pyivent.models import (
     MODIFY_GROUP_REMOTE_MASK,
     SLAVE_PING_FLAG,
     BypassRotation,
+    DeviceStatus,
     FanSpeed,
     FirmwareVersion,
     RemoteControl,
@@ -375,7 +376,9 @@ def test_response_and_announce_decoders() -> None:
     assert devices[1].mac == SLAVE_MAC
     assert devices[1].rssi == -72
     assert devices[1].reverse_flow is True
-    assert devices[1].status == 1024
+    assert devices[1].status == DeviceStatus.FILTER_DIRTY
+    assert DeviceStatus.FILTER_DIRTY in devices[1].status
+    assert not (devices[0].status & DeviceStatus.FILTER_DIRTY)
     assert devices[0].firmware_version == FirmwareVersion(2, 4, 7, 0)
     assert str(devices[0].firmware_version) == "2.4.7+0"
 

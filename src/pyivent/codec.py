@@ -15,6 +15,7 @@ from pyivent.models import (
     SLAVE_PING_FLAG,
     BypassRotation,
     Device,
+    DeviceStatus,
     FanSpeed,
     FirmwareVersion,
     Group,
@@ -425,7 +426,7 @@ def device_list_from_proto(msg: ivent_pb2.DeviceList) -> list[Device]:
             name=device.name,
             firmware_version=FirmwareVersion.from_int(device.firmware_version),
             ip=fixed32_to_ipv4(device.ip),
-            status=device.status,
+            status=DeviceStatus(device.status),
         )
         for device in msg.devices
     ]

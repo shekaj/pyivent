@@ -11,6 +11,7 @@ import pytest
 from pyivent import (
     BypassRotation,
     Device,
+    DeviceStatus,
     FanSpeed,
     FirmwareVersion,
     GroupStateUpdate,
@@ -215,7 +216,7 @@ class MockMaster:
                                 name="Unit 1",
                                 firmware_version=204070000,
                                 ip=ipv4_to_fixed32("192.0.2.11"),
-                                status=1024,
+                                status=DeviceStatus.FILTER_DIRTY,
                             )
                         ],
                     ),
@@ -475,7 +476,7 @@ async def test_client_identify_device(
         name="Living Room",
         firmware_version=FirmwareVersion.from_int(204070000),
         ip=SLAVE_IP,
-        status=1024,
+        status=DeviceStatus.FILTER_DIRTY,
     )
 
     async with IVentClient(
@@ -505,7 +506,7 @@ async def test_client_identify_device(
                     name="Living Room",
                     firmware_version=FirmwareVersion.from_int(204070000),
                     ip="0.0.0.0",
-                    status=1024,
+                    status=DeviceStatus.FILTER_DIRTY,
                 )
             )
 
@@ -529,7 +530,7 @@ async def test_client_set_device_reverse_flow(
         name="Living Room",
         firmware_version=FirmwareVersion.from_int(204070000),
         ip=SLAVE_IP,
-        status=1024,
+        status=DeviceStatus.FILTER_DIRTY,
     )
 
     async with IVentClient(
@@ -562,7 +563,7 @@ async def test_client_set_device_reverse_flow(
                     name="Living Room",
                     firmware_version=FirmwareVersion.from_int(204070000),
                     ip="0.0.0.0",
-                    status=1024,
+                    status=DeviceStatus.FILTER_DIRTY,
                 ),
                 True,
             )

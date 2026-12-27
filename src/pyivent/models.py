@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from enum import IntEnum
+from enum import IntEnum, IntFlag
 
 DEFAULT_PORT = 1028
 MODIFY_GROUP_REMOTE_MASK = 0x102
@@ -64,6 +64,15 @@ class BypassRotation(IntEnum):
 
     FORWARD = 1
     REVERSE = 2
+
+
+class DeviceStatus(IntFlag):
+    """Device status bitfield (Device field 12 / cloud status_esp).
+
+    App name for 0x400: filterDirty. Unknown bits are preserved.
+    """
+
+    FILTER_DIRTY = 0x400
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,7 +232,7 @@ class Device:
     name: str
     firmware_version: FirmwareVersion
     ip: str
-    status: int
+    status: DeviceStatus
 
 
 @dataclass(frozen=True, slots=True)
