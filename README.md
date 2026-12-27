@@ -74,8 +74,7 @@ async def main() -> None:
 
         # Update a group's speed while preserving echoed fields
         target = groups[0]
-        await client.set_group_remote(
-            target.id,
+        await client.modify_group(target.id).with_remote(
             target.remote.with_speed(FanSpeed.HIGH),
         )
 

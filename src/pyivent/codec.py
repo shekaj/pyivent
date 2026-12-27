@@ -10,11 +10,6 @@ from google.protobuf.message import DecodeError
 from pyivent._proto import ivent_pb2
 from pyivent.exceptions import IVentProtocolError
 from pyivent.models import (
-    MODIFY_DEVICE_REVERSE_FLOW_MASK,
-    MODIFY_GROUP_BUZZER_MASK,
-    MODIFY_GROUP_LED_BUZZER_MASK,
-    MODIFY_GROUP_LED_MASK,
-    MODIFY_GROUP_REMOTE_MASK,
     BuzzerWorkMode,
     BypassRotation,
     Device,
@@ -304,7 +299,7 @@ def encode_modify_device_request(
     device_mac: str,
     unix_seconds: int,
     reverse_flow: bool,
-    mask: int = MODIFY_DEVICE_REVERSE_FLOW_MASK,
+    mask: int,
 ) -> bytes:
     """Build a 0x1106 ModifyDevice request datagram (unicast to the device)."""
     datagram = _new_rpc_datagram(
@@ -363,31 +358,6 @@ def remote_control_from_proto(msg: ivent_pb2.RemoteControl) -> RemoteControl:
     )
 
 
-def modify_group_settings_mask(
-    *,
-    remote: bool = False,
-    led: bool = False,
-    buzzer: bool = False,
-) -> int:
-    """Build ModifyGroup.mask for written fields (always includes group_id)."""
-    if remote and not led and not buzzer:
-        return MODIFY_GROUP_REMOTE_MASK
-    if led and buzzer and not remote:
-        return MODIFY_GROUP_LED_BUZZER_MASK
-    if led and not buzzer and not remote:
-        return MODIFY_GROUP_LED_MASK
-    if buzzer and not led and not remote:
-        return MODIFY_GROUP_BUZZER_MASK
-    mask = 0x2  # group_id
-    if remote:
-        mask |= 0x100
-    if led:
-        mask |= 0x40
-    if buzzer:
-        mask |= 0x80
-    return mask
-
-
 def encode_modify_group_request(
     *,
     location_id: int,
@@ -395,20 +365,14 @@ def encode_modify_group_request(
     master_mac: str,
     unix_seconds: int,
     group_id: int,
+    mask: int,
     remote: RemoteControl | None = None,
     led_mode: int | None = None,
     buzzer_mode: int | None = None,
-    mask: int | None = None,
 ) -> bytes:
     """Build a 0x1112 ModifyGroup request (remote and/or LED/buzzer)."""
     if remote is None and led_mode is None and buzzer_mode is None:
         raise ValueError("ModifyGroup requires remote, led_mode, and/or buzzer_mode")
-    if mask is None:
-        mask = modify_group_settings_mask(
-            remote=remote is not None,
-            led=led_mode is not None,
-            buzzer=buzzer_mode is not None,
-        )
     datagram = _new_rpc_datagram(
         MessageType.MODIFY_GROUP_REQ,
         location_id=location_id,

@@ -212,7 +212,7 @@ async def _set_group_remote_menu(
         return groups
 
     print(f"  Writing: {_format_remote(updated)}")
-    await client.set_group_remote(group.id, updated)
+    await client.modify_group(group.id).with_remote(updated)
     print("  Ack OK. Refreshing groups...")
     groups, _, _ = await _refresh(client)
     return groups
@@ -331,7 +331,12 @@ async def _set_group_led_buzzer_menu(
         print("  Nothing to write.")
         return
     print(f"  Writing led={led} buzzer={buzzer}...")
-    await client.set_group_led_buzzer(group.id, led_mode=led, buzzer_mode=buzzer)
+    builder = client.modify_group(group.id)
+    if led is not None:
+        builder = builder.with_led(led)
+    if buzzer is not None:
+        builder = builder.with_buzzer(buzzer)
+    await builder
     updated = await client.get_group_detail(group.id)
     print(
         f"  Now: led={getattr(updated.led_mode, 'name', updated.led_mode)} "
@@ -364,7 +369,7 @@ async def _set_device_reverse_flow_menu(
     reverse_flow = answer.startswith("y")
     before_hash = await client.get_network_hash()
     print(f"  Writing reverse_flow={reverse_flow}...")
-    await client.set_device_reverse_flow(device, reverse_flow)
+    await client.modify_device(device).with_reverse_flow(reverse_flow)
     print("  Ack OK. Refreshing devices (hash should change)...")
     _, devices, _ = await _refresh(client)
     after_hash = await client.get_network_hash()

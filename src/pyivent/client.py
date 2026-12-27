@@ -7,8 +7,8 @@ import logging
 import secrets
 import socket
 import time
-from collections.abc import Callable
-from typing import Self
+from collections.abc import Callable, Generator
+from typing import Any, Self
 
 from pyivent._proto import ivent_pb2
 from pyivent.codec import (
@@ -56,6 +56,125 @@ from pyivent.models import (
 from pyivent.transport import Address, UdpTransport
 
 _LOGGER = logging.getLogger(__name__)
+
+_GROUP_MODIFY_EMPTY = "ModifyGroup requires at least one field to write"
+_DEVICE_MODIFY_EMPTY = "ModifyDevice requires at least one field to write"
+
+
+class GroupModify:
+    """Awaitable builder for a ModifyGroup (0x1112) write."""
+
+    def __init__(self, client: IVentClient, group_id: int) -> None:
+        self._client = client
+        self._group_id = group_id
+        self._remote: RemoteControl | None = None
+        self._led_mode: LedWorkMode | int | None = None
+        self._buzzer_mode: BuzzerWorkMode | int | None = None
+        # ModifyGroup.mask bit N = field N; group_id (field 1) is always present.
+        self._mask = 1 << 1
+
+    def with_remote(self, remote: RemoteControl) -> Self:
+        self._remote = remote
+        self._mask |= 1 << 8
+        return self
+
+    def with_led(self, mode: LedWorkMode | int) -> Self:
+        self._led_mode = mode
+        self._mask |= 1 << 6
+        return self
+
+    def with_buzzer(self, mode: BuzzerWorkMode | int) -> Self:
+        self._buzzer_mode = mode
+        self._mask |= 1 << 7
+        return self
+
+    @property
+    def mask(self) -> int:
+        return self._mask
+
+    def __await__(self) -> Generator[Any, None, None]:
+        return self._send().__await__()
+
+    async def _send(self) -> None:
+        if (
+            self._remote is None
+            and self._led_mode is None
+            and self._buzzer_mode is None
+        ):
+            raise ValueError(_GROUP_MODIFY_EMPTY)
+        client = self._client
+        group_id = self._group_id
+        remote = self._remote
+        led_mode = None if self._led_mode is None else int(self._led_mode)
+        buzzer_mode = None if self._buzzer_mode is None else int(self._buzzer_mode)
+        mask = self._mask
+        rpc = await client._rpc_call(
+            build_request=lambda req_id, mac, now: encode_modify_group_request(
+                location_id=client.location_id,
+                request_id=req_id,
+                master_mac=mac,
+                unix_seconds=now,
+                group_id=group_id,
+                remote=remote,
+                led_mode=led_mode,
+                buzzer_mode=buzzer_mode,
+                mask=mask,
+            ),
+            expected_type=MessageType.ACK_RESP,
+            expected_body="ack",
+        )
+        if rpc.ack.status != 0:
+            raise IVentAckError(rpc.ack.status)
+
+
+class DeviceModify:
+    """Awaitable builder for a ModifyDevice (0x1106) write."""
+
+    def __init__(self, client: IVentClient, device: Device) -> None:
+        self._client = client
+        self._device = device
+        self._reverse_flow: bool | None = None
+        self._mask = 0
+
+    def with_reverse_flow(self, reverse_flow: bool) -> Self:
+        self._reverse_flow = reverse_flow
+        self._mask |= 1 << 1
+        return self
+
+    @property
+    def mask(self) -> int:
+        return self._mask
+
+    def __await__(self) -> Generator[Any, None, None]:
+        return self._send().__await__()
+
+    async def _send(self) -> None:
+        if self._reverse_flow is None:
+            raise ValueError(_DEVICE_MODIFY_EMPTY)
+        device = self._device
+        if not device.ip or device.ip in {"0.0.0.0", "255.255.255.255"}:
+            raise IVentConnectionError(
+                f"Device {device.mac} has no usable LAN IP for ModifyDevice"
+            )
+        client = self._client
+        reverse_flow = self._reverse_flow
+        mask = self._mask
+        rpc = await client._rpc_call(
+            build_request=lambda req_id, mac, now: encode_modify_device_request(
+                location_id=client.location_id,
+                request_id=req_id,
+                device_mac=mac,
+                unix_seconds=now,
+                reverse_flow=reverse_flow,
+                mask=mask,
+            ),
+            expected_type=MessageType.ACK_RESP,
+            expected_body="ack",
+            host=device.ip,
+            dest_mac=device.mac,
+        )
+        if rpc.ack.status != 0:
+            raise IVentAckError(rpc.ack.status)
 
 
 def _detect_local_ip(target_host: str = "192.0.2.1") -> str:
@@ -297,48 +416,13 @@ class IVentClient:
         )
         return time_config_from_proto(rpc.time_config)
 
-    async def set_group_remote(self, group_id: int, remote: RemoteControl) -> None:
-        """Write a group's RemoteControl state (0x1112) and wait for Ack."""
-        rpc = await self._rpc_call(
-            build_request=lambda req_id, mac, now: encode_modify_group_request(
-                location_id=self.location_id,
-                request_id=req_id,
-                master_mac=mac,
-                unix_seconds=now,
-                group_id=group_id,
-                remote=remote,
-            ),
-            expected_type=MessageType.ACK_RESP,
-            expected_body="ack",
-        )
-        if rpc.ack.status != 0:
-            raise IVentAckError(rpc.ack.status)
+    def modify_group(self, group_id: int) -> GroupModify:
+        """Start a fluent ModifyGroup (0x1112) write; chain with_* then await."""
+        return GroupModify(self, group_id)
 
-    async def set_group_led_buzzer(
-        self,
-        group_id: int,
-        *,
-        led_mode: LedWorkMode | int | None = None,
-        buzzer_mode: BuzzerWorkMode | int | None = None,
-    ) -> None:
-        """Write a group's LED and/or buzzer mode (0x1112) and wait for Ack."""
-        if led_mode is None and buzzer_mode is None:
-            raise ValueError("Provide led_mode and/or buzzer_mode")
-        rpc = await self._rpc_call(
-            build_request=lambda req_id, mac, now: encode_modify_group_request(
-                location_id=self.location_id,
-                request_id=req_id,
-                master_mac=mac,
-                unix_seconds=now,
-                group_id=group_id,
-                led_mode=None if led_mode is None else int(led_mode),
-                buzzer_mode=None if buzzer_mode is None else int(buzzer_mode),
-            ),
-            expected_type=MessageType.ACK_RESP,
-            expected_body="ack",
-        )
-        if rpc.ack.status != 0:
-            raise IVentAckError(rpc.ack.status)
+    def modify_device(self, device: Device) -> DeviceModify:
+        """Start a fluent ModifyDevice (0x1106) write; chain with_* then await."""
+        return DeviceModify(self, device)
 
     async def identify_device(self, device: Device) -> None:
         """Blink/identify a device via SlavePing flag=1; unicast to device.ip."""
@@ -347,32 +431,6 @@ class IVentClient:
     async def mark_filter_cleaned(self, device: Device) -> None:
         """Mark filter cleaned via SlavePing flag=18; unicast to device.ip."""
         await self._slave_ping(device, SlavePingFlag.FILTER_CLEANED)
-
-    async def set_device_reverse_flow(
-        self,
-        device: Device,
-        reverse_flow: bool,
-    ) -> None:
-        """Set device reverse_flow via ModifyDevice (0x1106); unicast to device.ip."""
-        if not device.ip or device.ip in {"0.0.0.0", "255.255.255.255"}:
-            raise IVentConnectionError(
-                f"Device {device.mac} has no usable LAN IP for ModifyDevice"
-            )
-        rpc = await self._rpc_call(
-            build_request=lambda req_id, mac, now: encode_modify_device_request(
-                location_id=self.location_id,
-                request_id=req_id,
-                device_mac=mac,
-                unix_seconds=now,
-                reverse_flow=reverse_flow,
-            ),
-            expected_type=MessageType.ACK_RESP,
-            expected_body="ack",
-            host=device.ip,
-            dest_mac=device.mac,
-        )
-        if rpc.ack.status != 0:
-            raise IVentAckError(rpc.ack.status)
 
     async def _slave_ping(
         self,

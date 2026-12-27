@@ -2,6 +2,14 @@ from __future__ import annotations
 
 import pytest
 
+from const import (
+    MODIFY_DEVICE_REVERSE_FLOW_MASK,
+    MODIFY_GROUP_BUZZER_MASK,
+    MODIFY_GROUP_LED_BUZZER_MASK,
+    MODIFY_GROUP_LED_MASK,
+    MODIFY_GROUP_REMOTE_MASK,
+)
+from pyivent import IVentClient
 from pyivent._proto import ivent_pb2
 from pyivent.codec import (
     PROTOCOL_VERSION,
@@ -35,13 +43,9 @@ from pyivent.codec import (
 )
 from pyivent.exceptions import IVentProtocolError
 from pyivent.models import (
-    MODIFY_DEVICE_REVERSE_FLOW_MASK,
-    MODIFY_GROUP_BUZZER_MASK,
-    MODIFY_GROUP_LED_BUZZER_MASK,
-    MODIFY_GROUP_LED_MASK,
-    MODIFY_GROUP_REMOTE_MASK,
     BuzzerWorkMode,
     BypassRotation,
+    Device,
     DeviceStatus,
     FanSpeed,
     FirmwareVersion,
@@ -204,23 +208,38 @@ def test_rpc_request_encoders_preserve_explicit_zeros_and_empty_bodies() -> None
     assert dg.rpc.slave_ping.flag == int(SlavePingFlag.FILTER_CLEANED)
 
     # ModifyDevice / reverse_flow (unicast to device; explicit false is encoded)
+    client = IVentClient(LOCATION_ID)
+    device = Device(
+        mac=SLAVE_MAC,
+        group_id=GROUP_ID,
+        rssi=-65,
+        alive=True,
+        reverse_flow=False,
+        name="Living Room",
+        firmware_version=FirmwareVersion.from_int(204070000),
+        ip="192.0.2.11",
+        status=DeviceStatus(0),
+    )
     for reverse_flow, expected_hex_suffix in (
         (True, "080199060200000000000000"),
         (False, "080099060200000000000000"),
     ):
+        write = client.modify_device(device).with_reverse_flow(reverse_flow)
+        assert write.mask == MODIFY_DEVICE_REVERSE_FLOW_MASK
         raw = encode_modify_device_request(
             location_id=LOCATION_ID,
             request_id=6,
             device_mac=SLAVE_MAC,
             unix_seconds=1700000006,
             reverse_flow=reverse_flow,
+            mask=write.mask,
         )
         dg = decode_datagram(raw)
         assert dg.type == int(MessageType.MODIFY_DEVICE_REQ)
         assert dg.rpc.dest_node == mac_to_int(SLAVE_MAC)
         assert dg.rpc.WhichOneof("body") == "modify_device"
         assert dg.rpc.modify_device.reverse_flow is reverse_flow
-        assert dg.rpc.modify_device.mask == MODIFY_DEVICE_REVERSE_FLOW_MASK
+        assert dg.rpc.modify_device.mask == write.mask
         assert dg.rpc.modify_device.SerializeToString().hex() == expected_hex_suffix
 
 
@@ -236,6 +255,8 @@ def test_modify_group_request_encodes_explicit_zeros_and_mask() -> None:
         current_mode_duration_in=65,
         current_mode_duration_out=65,
     )
+    write = IVentClient(LOCATION_ID).modify_group(GROUP_ID).with_remote(remote)
+    assert write.mask == MODIFY_GROUP_REMOTE_MASK
     raw = encode_modify_group_request(
         location_id=LOCATION_ID,
         request_id=99,
@@ -243,13 +264,14 @@ def test_modify_group_request_encodes_explicit_zeros_and_mask() -> None:
         unix_seconds=1700000010,
         group_id=GROUP_ID,
         remote=remote,
+        mask=write.mask,
     )
     dg = decode_datagram(raw)
     assert dg.type == int(MessageType.MODIFY_GROUP_REQ)
     assert dg.rpc.WhichOneof("body") == "modify_group"
     mg = dg.rpc.modify_group
     assert mg.group_id == GROUP_ID
-    assert mg.mask == MODIFY_GROUP_REMOTE_MASK
+    assert mg.mask == write.mask
     assert mg.remote.HasField("special_mode")
     assert mg.remote.special_mode == 0
     assert mg.remote.HasField("work_mode")
@@ -260,6 +282,9 @@ def test_modify_group_request_encodes_explicit_zeros_and_mask() -> None:
 
 
 def test_modify_group_led_buzzer_and_group_detail() -> None:
+    client = IVentClient(LOCATION_ID)
+    led_write = client.modify_group(GROUP_ID).with_led(LedWorkMode.ON)
+    assert led_write.mask == MODIFY_GROUP_LED_MASK
     led_raw = encode_modify_group_request(
         location_id=LOCATION_ID,
         request_id=7,
@@ -267,13 +292,16 @@ def test_modify_group_led_buzzer_and_group_detail() -> None:
         unix_seconds=1700000007,
         group_id=GROUP_ID,
         led_mode=LedWorkMode.ON,
+        mask=led_write.mask,
     )
     led_dg = decode_datagram(led_raw)
     assert led_dg.rpc.modify_group.led_mode == LedWorkMode.ON
     assert not led_dg.rpc.modify_group.HasField("buzzer_mode")
     assert not led_dg.rpc.modify_group.HasField("remote")
-    assert led_dg.rpc.modify_group.mask == MODIFY_GROUP_LED_MASK
+    assert led_dg.rpc.modify_group.mask == led_write.mask
 
+    buz_write = client.modify_group(GROUP_ID).with_buzzer(BuzzerWorkMode.OFF)
+    assert buz_write.mask == MODIFY_GROUP_BUZZER_MASK
     buz_raw = encode_modify_group_request(
         location_id=LOCATION_ID,
         request_id=8,
@@ -281,9 +309,16 @@ def test_modify_group_led_buzzer_and_group_detail() -> None:
         unix_seconds=1700000008,
         group_id=GROUP_ID,
         buzzer_mode=BuzzerWorkMode.OFF,
+        mask=buz_write.mask,
     )
-    assert decode_datagram(buz_raw).rpc.modify_group.mask == MODIFY_GROUP_BUZZER_MASK
+    assert decode_datagram(buz_raw).rpc.modify_group.mask == buz_write.mask
 
+    both_write = (
+        client.modify_group(GROUP_ID)
+        .with_led(LedWorkMode.ON)
+        .with_buzzer(BuzzerWorkMode.OFF)
+    )
+    assert both_write.mask == MODIFY_GROUP_LED_BUZZER_MASK
     both_raw = encode_modify_group_request(
         location_id=LOCATION_ID,
         request_id=9,
@@ -292,9 +327,10 @@ def test_modify_group_led_buzzer_and_group_detail() -> None:
         group_id=GROUP_ID,
         led_mode=LedWorkMode.ON,
         buzzer_mode=BuzzerWorkMode.OFF,
+        mask=both_write.mask,
     )
     both = decode_datagram(both_raw).rpc.modify_group
-    assert both.mask == MODIFY_GROUP_LED_BUZZER_MASK
+    assert both.mask == both_write.mask
     assert both.led_mode == LedWorkMode.ON
     assert both.buzzer_mode == BuzzerWorkMode.OFF
 
@@ -305,6 +341,7 @@ def test_modify_group_led_buzzer_and_group_detail() -> None:
             master_mac=MASTER_MAC,
             unix_seconds=1700000010,
             group_id=GROUP_ID,
+            mask=1 << 1,
         )
 
     detail_req = encode_group_detail_request(

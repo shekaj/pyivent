@@ -8,6 +8,14 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from const import (
+    MODIFY_DEVICE_REVERSE_FLOW_MASK,
+    MODIFY_GROUP_BUZZER_MASK,
+    MODIFY_GROUP_ID_ONLY_MASK,
+    MODIFY_GROUP_LED_BUZZER_MASK,
+    MODIFY_GROUP_LED_MASK,
+    MODIFY_GROUP_REMOTE_MASK,
+)
 from pyivent import (
     BuzzerWorkMode,
     BypassRotation,
@@ -38,7 +46,6 @@ from pyivent.codec import (
     mac_to_int,
     remote_control_to_proto,
 )
-from pyivent.models import MODIFY_GROUP_LED_BUZZER_MASK, MODIFY_GROUP_LED_MASK
 from pyivent.transport import Address
 
 LOCATION_ID = 0x1122334455667788
@@ -397,11 +404,11 @@ async def test_client_discover_reads_write_and_deduplicated_push(
         assert (await client.get_time_config()).tz == "CET-1CEST,M3.5.0,M10.5.0/3"
 
         updated = groups[0].remote.with_speed(FanSpeed.HIGH)
-        await client.set_group_remote(GROUP_ID, updated)
+        await client.modify_group(GROUP_ID).with_remote(updated)
         await asyncio.sleep(0)
 
         assert len(master.received_modify) == 1
-        assert master.received_modify[0].mask == 0x102
+        assert master.received_modify[0].mask == MODIFY_GROUP_REMOTE_MASK
         assert len(pushes) == 1
         assert pushes[0].group_id == GROUP_ID
         assert pushes[0].remote.work_mode is WorkMode.HEAT_RECOVERY_HIGH
@@ -409,9 +416,53 @@ async def test_client_discover_reads_write_and_deduplicated_push(
         # Unsubscribe stops future notifications
         unsub_hello()
         unsub_push()
-        await client.set_group_remote(GROUP_ID, updated.with_power(False))
+        await client.modify_group(GROUP_ID).with_remote(updated.with_power(False))
         await asyncio.sleep(0)
         assert len(pushes) == 1
+
+
+def test_modify_builders_accumulate_masks() -> None:
+    client = IVentClient(LOCATION_ID)
+    remote = RemoteControl(
+        special_mode=SpecialMode.OFF,
+        work_mode=WorkMode.HEAT_RECOVERY_MEDIUM,
+        bypass_rotation=BypassRotation.FORWARD,
+        family=WorkModeFamily.HEAT_RECOVERY,
+        speed=FanSpeed.MEDIUM,
+    )
+    device = Device(
+        mac=SLAVE_MAC,
+        group_id=GROUP_ID,
+        rssi=-65,
+        alive=True,
+        reverse_flow=False,
+        name="Living Room",
+        firmware_version=FirmwareVersion.from_int(204070000),
+        ip=SLAVE_IP,
+        status=DeviceStatus(0),
+    )
+
+    assert client.modify_group(GROUP_ID).mask == MODIFY_GROUP_ID_ONLY_MASK
+    assert client.modify_group(GROUP_ID).with_remote(remote).mask == (
+        MODIFY_GROUP_REMOTE_MASK
+    )
+    assert client.modify_group(GROUP_ID).with_led(LedWorkMode.ON).mask == (
+        MODIFY_GROUP_LED_MASK
+    )
+    assert client.modify_group(GROUP_ID).with_buzzer(BuzzerWorkMode.OFF).mask == (
+        MODIFY_GROUP_BUZZER_MASK
+    )
+    assert (
+        client.modify_group(GROUP_ID)
+        .with_led(LedWorkMode.ON)
+        .with_buzzer(BuzzerWorkMode.OFF)
+        .mask
+        == MODIFY_GROUP_LED_BUZZER_MASK
+    )
+    assert client.modify_device(device).mask == 0
+    assert client.modify_device(device).with_reverse_flow(True).mask == (
+        MODIFY_DEVICE_REVERSE_FLOW_MASK
+    )
 
 
 async def test_client_group_detail_and_led_buzzer(
@@ -441,24 +492,26 @@ async def test_client_group_detail_and_led_buzzer(
         assert detail.enable_schedule is True
         assert detail.live_cycle_a == 65
 
-        await client.set_group_led_buzzer(GROUP_ID, led_mode=LedWorkMode.ON)
+        await client.modify_group(GROUP_ID).with_led(LedWorkMode.ON)
         assert len(master.received_modify) == 1
         mg = master.received_modify[0]
         assert mg.group_id == GROUP_ID
         assert mg.led_mode == LedWorkMode.ON
         assert not mg.HasField("buzzer_mode")
         assert not mg.HasField("remote")
-        assert mg.mask == MODIFY_GROUP_LED_MASK
+        led_write = client.modify_group(GROUP_ID).with_led(LedWorkMode.ON)
+        assert mg.mask == led_write.mask == MODIFY_GROUP_LED_MASK
         assert master.led_mode == LedWorkMode.ON
         assert len(pushes) == 0  # LED/buzzer writes do not type-6 push
 
-        await client.set_group_led_buzzer(
-            GROUP_ID,
-            led_mode=LedWorkMode.ON,
-            buzzer_mode=BuzzerWorkMode.OFF,
+        both_write = (
+            client.modify_group(GROUP_ID)
+            .with_led(LedWorkMode.ON)
+            .with_buzzer(BuzzerWorkMode.OFF)
         )
+        await both_write
         mg2 = master.received_modify[1]
-        assert mg2.mask == MODIFY_GROUP_LED_BUZZER_MASK
+        assert mg2.mask == both_write.mask == MODIFY_GROUP_LED_BUZZER_MASK
         assert mg2.led_mode == LedWorkMode.ON
         assert mg2.buzzer_mode == BuzzerWorkMode.OFF
 
@@ -466,8 +519,8 @@ async def test_client_group_detail_and_led_buzzer(
         assert detail2.led_mode is LedWorkMode.ON
         assert detail2.buzzer_mode is BuzzerWorkMode.OFF
 
-        with pytest.raises(ValueError, match="led_mode and/or buzzer_mode"):
-            await client.set_group_led_buzzer(GROUP_ID)
+        with pytest.raises(ValueError, match="at least one field"):
+            await client.modify_group(GROUP_ID)
 
 
 async def test_client_concurrent_rpcs_correlate_out_of_order(
@@ -537,7 +590,7 @@ async def test_client_retries_ack_errors_and_timeouts(
         # Non-zero ack raises IVentAckError
         master.ack_status = 7
         with pytest.raises(IVentAckError) as exc_info:
-            await client.set_group_remote(GROUP_ID, master.remote)
+            await client.modify_group(GROUP_ID).with_remote(master.remote)
         assert exc_info.value.status == 7
 
         # All attempts dropped raises IVentTimeoutError
@@ -655,7 +708,7 @@ async def test_client_mark_filter_cleaned(
         assert exc_info.value.status == 3
 
 
-async def test_client_set_device_reverse_flow(
+async def test_client_modify_device_reverse_flow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     master = MockMaster()
@@ -679,20 +732,23 @@ async def test_client_set_device_reverse_flow(
         retries=0,
         clock=lambda: 1700000000,
     ) as client:
-        await client.set_device_reverse_flow(device, True)
+        await client.modify_device(device).with_reverse_flow(True)
         assert len(master.received_modify_device) == 1
         assert master.received_modify_device[0].reverse_flow is True
-        assert master.received_modify_device[0].mask == 0x2
+        assert master.received_modify_device[0].mask == MODIFY_DEVICE_REVERSE_FLOW_MASK
+        assert client.modify_device(device).with_reverse_flow(True).mask == (
+            MODIFY_DEVICE_REVERSE_FLOW_MASK
+        )
         assert buses[0].sent[-1][1] == (SLAVE_IP, 1028)
         sent = decode_datagram(buses[0].sent[-1][0])
         assert sent.type == int(MessageType.MODIFY_DEVICE_REQ)
         assert sent.rpc.dest_node == mac_to_int(SLAVE_MAC)
 
-        await client.set_device_reverse_flow(device, False)
+        await client.modify_device(device).with_reverse_flow(False)
         assert master.received_modify_device[-1].reverse_flow is False
 
         with pytest.raises(IVentConnectionError, match="no usable LAN IP"):
-            await client.set_device_reverse_flow(
+            await client.modify_device(
                 Device(
                     mac=SLAVE_MAC,
                     group_id=GROUP_ID,
@@ -704,12 +760,14 @@ async def test_client_set_device_reverse_flow(
                     ip="0.0.0.0",
                     status=DeviceStatus.FILTER_DIRTY,
                 ),
-                True,
-            )
+            ).with_reverse_flow(True)
+
+        with pytest.raises(ValueError, match="requires at least one field"):
+            await client.modify_device(device)
 
         master.ack_status = 3
         with pytest.raises(IVentAckError) as exc_info:
-            await client.set_device_reverse_flow(device, True)
+            await client.modify_device(device).with_reverse_flow(True)
         assert exc_info.value.status == 3
 
 
