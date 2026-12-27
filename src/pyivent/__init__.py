@@ -36,7 +36,7 @@ from pyivent.models import (
 )
 from pyivent.transport import UdpTransport, create_udp_socket
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "DEFAULT_PORT",
