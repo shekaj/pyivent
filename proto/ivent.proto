@@ -91,9 +91,9 @@ message Ack {
   optional uint32 status = 1; // 0 on success
 }
 
-// Identify / find-device request (field 78, type 0x110A). Unicast to the device.
+// Device action request (field 78, type 0x110A). App: UDPCReq_SlavePing. Unicast to the device.
 message SlavePing {
-  // Observed as 1 for the app's identify action; other values unknown.
+  // 1 = identify, 18 (0x12) = filter cleaned. Other values unknown.
   optional uint32 flag = 1;
 }
 

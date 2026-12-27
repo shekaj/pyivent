@@ -35,12 +35,12 @@ from pyivent.exceptions import IVentProtocolError
 from pyivent.models import (
     MODIFY_DEVICE_REVERSE_FLOW_MASK,
     MODIFY_GROUP_REMOTE_MASK,
-    SLAVE_PING_FLAG,
     BypassRotation,
     DeviceStatus,
     FanSpeed,
     FirmwareVersion,
     RemoteControl,
+    SlavePingFlag,
     SpecialMode,
     WorkMode,
     WorkModeFamily,
@@ -183,7 +183,18 @@ def test_rpc_request_encoders_preserve_explicit_zeros_and_empty_bodies() -> None
     assert dg.type == int(MessageType.SLAVE_PING_REQ)
     assert dg.rpc.dest_node == mac_to_int(SLAVE_MAC)
     assert dg.rpc.WhichOneof("body") == "slave_ping"
-    assert dg.rpc.slave_ping.flag == SLAVE_PING_FLAG
+    assert dg.rpc.slave_ping.flag == int(SlavePingFlag.IDENTIFY)
+
+    dg = decode_datagram(
+        encode_slave_ping_request(
+            location_id=LOCATION_ID,
+            request_id=5,
+            device_mac=SLAVE_MAC,
+            unix_seconds=1700000005,
+            flag=SlavePingFlag.FILTER_CLEANED,
+        )
+    )
+    assert dg.rpc.slave_ping.flag == int(SlavePingFlag.FILTER_CLEANED)
 
     # ModifyDevice / reverse_flow (unicast to device; explicit false is encoded)
     for reverse_flow, expected_hex_suffix in (

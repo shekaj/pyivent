@@ -9,8 +9,17 @@ DEFAULT_PORT = 1028
 MODIFY_GROUP_REMOTE_MASK = 0x102
 # ModifyDevice.mask bit 1 = reverse_flow (field 1).
 MODIFY_DEVICE_REVERSE_FLOW_MASK = 0x2
-# SlavePing.request field 1; only value observed for the app identify action.
-SLAVE_PING_FLAG = 1
+
+
+class SlavePingFlag(IntEnum):
+    """SlavePing field 1 — device action selector (app: UDPCReq_SlavePing)."""
+
+    IDENTIFY = 1
+    FILTER_CLEANED = 18  # 0x12; marks filter cleaned / clears filterDirty
+
+
+# Back-compat alias for identify.
+SLAVE_PING_FLAG = SlavePingFlag.IDENTIFY
 
 
 class WorkModeFamily(IntEnum):

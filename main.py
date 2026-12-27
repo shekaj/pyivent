@@ -11,6 +11,7 @@ from pyivent import (
     DEFAULT_PORT,
     BypassRotation,
     Device,
+    DeviceStatus,
     FanSpeed,
     Group,
     GroupStateUpdate,
@@ -139,11 +140,13 @@ def _print_devices(devices: list[Device], groups_by_id: dict[int, Group]) -> Non
             if group is not None
             else f"0x{device.group_id:08x}"
         )
+        dirty = bool(device.status & DeviceStatus.FILTER_DIRTY)
         print(
             f"  [{i}] {device.name} | mac={device.mac} | ip={device.ip} | "
             f"group={group_label} | rssi={device.rssi} dBm | "
             f"alive={device.alive} | reverse_flow={device.reverse_flow} | "
-            f"fw={device.firmware_version} | status={device.status}"
+            f"filter_dirty={dirty} | fw={device.firmware_version} | "
+            f"status={int(device.status)}"
         )
 
 
@@ -213,6 +216,47 @@ async def _set_group_remote_menu(
     return groups
 
 
+async def _mark_filter_cleaned_menu(
+    client: IVentClient,
+    devices: list[Device],
+    groups_by_id: dict[int, Group],
+) -> list[Device]:
+    if not devices:
+        print("  No devices loaded. Refresh first.")
+        return devices
+
+    _print_devices(devices, groups_by_id)
+    picked = await _pick_index("Device # (empty cancels): ", len(devices))
+    if picked is None:
+        return devices
+    device = devices[picked]
+    dirty = bool(device.status & DeviceStatus.FILTER_DIRTY)
+    print(
+        f"  {device.name} ({device.mac} @ {device.ip}): "
+        f"filter_dirty={dirty} status={int(device.status)}"
+    )
+    confirm = (await _ask("  Mark filter cleaned? [y/N]: ")).lower()
+    if not confirm.startswith("y"):
+        print("  Cancelled.")
+        return devices
+    before_hash = await client.get_network_hash()
+    print("  Sending SlavePing flag=18...")
+    await client.mark_filter_cleaned(device)
+    print("  Ack OK. Refreshing devices (hash should change)...")
+    _, devices, _ = await _refresh(client)
+    after_hash = await client.get_network_hash()
+    updated = next((d for d in devices if d.mac == device.mac), None)
+    if updated is not None:
+        dirty_now = bool(updated.status & DeviceStatus.FILTER_DIRTY)
+        print(
+            f"  filter_dirty now={dirty_now} status={int(updated.status)} | "
+            f"hash 0x{before_hash:016x} -> 0x{after_hash:016x}"
+        )
+    else:
+        print(f"  hash 0x{before_hash:016x} -> 0x{after_hash:016x}")
+    return devices
+
+
 async def _set_device_reverse_flow_menu(
     client: IVentClient,
     devices: list[Device],
@@ -245,8 +289,7 @@ async def _set_device_reverse_flow_menu(
     updated = next((d for d in devices if d.mac == device.mac), None)
     shown = updated.reverse_flow if updated is not None else "?"
     print(
-        f"  reverse_flow now={shown} | "
-        f"hash 0x{before_hash:016x} -> 0x{after_hash:016x}"
+        f"  reverse_flow now={shown} | hash 0x{before_hash:016x} -> 0x{after_hash:016x}"
     )
     return devices
 
@@ -284,6 +327,7 @@ async def _repl(client: IVentClient) -> None:
                 "  [7] Time config\n"
                 "  [8] Set group remote\n"
                 "  [9] Set device reverse_flow\n"
+                "  [a] Mark filter cleaned\n"
                 "  [0] Quit"
             )
             choice = await _ask("> ")
@@ -337,6 +381,10 @@ async def _repl(client: IVentClient) -> None:
                     groups_by_id = {group.id: group for group in groups}
                 elif choice == "9":
                     devices = await _set_device_reverse_flow_menu(
+                        client, devices, groups_by_id
+                    )
+                elif choice in {"a", "A"}:
+                    devices = await _mark_filter_cleaned_menu(
                         client, devices, groups_by_id
                     )
                 else:

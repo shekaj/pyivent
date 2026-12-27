@@ -516,6 +516,59 @@ async def test_client_identify_device(
         assert exc_info.value.status == 3
 
 
+async def test_client_mark_filter_cleaned(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    master = MockMaster()
+    buses, mock_sock = _wire_mock_network(monkeypatch, master)
+    device = Device(
+        mac=SLAVE_MAC,
+        group_id=GROUP_ID,
+        rssi=-65,
+        alive=True,
+        reverse_flow=False,
+        name="Living Room",
+        firmware_version=FirmwareVersion.from_int(204070000),
+        ip=SLAVE_IP,
+        status=DeviceStatus.FILTER_DIRTY,
+    )
+
+    async with IVentClient(
+        LOCATION_ID,
+        sock=mock_sock,
+        timeout=0.5,
+        retries=0,
+        clock=lambda: 1700000000,
+    ) as client:
+        await client.mark_filter_cleaned(device)
+        assert len(master.received_slave_pings) == 1
+        assert master.received_slave_pings[0].flag == 18
+        assert buses[0].sent[-1][1] == (SLAVE_IP, 1028)
+        sent = decode_datagram(buses[0].sent[-1][0])
+        assert sent.type == int(MessageType.SLAVE_PING_REQ)
+        assert sent.rpc.dest_node == mac_to_int(SLAVE_MAC)
+
+        with pytest.raises(IVentConnectionError, match="no usable LAN IP"):
+            await client.mark_filter_cleaned(
+                Device(
+                    mac=SLAVE_MAC,
+                    group_id=GROUP_ID,
+                    rssi=-65,
+                    alive=True,
+                    reverse_flow=False,
+                    name="Living Room",
+                    firmware_version=FirmwareVersion.from_int(204070000),
+                    ip="0.0.0.0",
+                    status=DeviceStatus.FILTER_DIRTY,
+                )
+            )
+
+        master.ack_status = 3
+        with pytest.raises(IVentAckError) as exc_info:
+            await client.mark_filter_cleaned(device)
+        assert exc_info.value.status == 3
+
+
 async def test_client_set_device_reverse_flow(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

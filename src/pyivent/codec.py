@@ -12,7 +12,6 @@ from pyivent.exceptions import IVentProtocolError
 from pyivent.models import (
     MODIFY_DEVICE_REVERSE_FLOW_MASK,
     MODIFY_GROUP_REMOTE_MASK,
-    SLAVE_PING_FLAG,
     BypassRotation,
     Device,
     DeviceStatus,
@@ -24,6 +23,7 @@ from pyivent.models import (
     Hello,
     MasterInfo,
     RemoteControl,
+    SlavePingFlag,
     SpecialMode,
     TimeConfig,
     WorkMode,
@@ -255,9 +255,9 @@ def encode_slave_ping_request(
     request_id: int,
     device_mac: str,
     unix_seconds: int,
-    flag: int = SLAVE_PING_FLAG,
+    flag: int = SlavePingFlag.IDENTIFY,
 ) -> bytes:
-    """Build a 0x110A SlavePing (identify) request datagram for a device."""
+    """Build a 0x110A SlavePing request datagram for a device action."""
     datagram = _new_rpc_datagram(
         MessageType.SLAVE_PING_REQ,
         location_id=location_id,
@@ -265,7 +265,7 @@ def encode_slave_ping_request(
         dest_mac=device_mac,
         unix_seconds=unix_seconds,
     )
-    datagram.rpc.slave_ping.flag = flag
+    datagram.rpc.slave_ping.flag = int(flag)
     return datagram.SerializeToString()
 
 

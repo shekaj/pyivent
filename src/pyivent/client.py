@@ -45,6 +45,7 @@ from pyivent.models import (
     Hello,
     MasterInfo,
     RemoteControl,
+    SlavePingFlag,
     TimeConfig,
 )
 from pyivent.transport import Address, UdpTransport
@@ -294,25 +295,12 @@ class IVentClient:
             raise IVentAckError(rpc.ack.status)
 
     async def identify_device(self, device: Device) -> None:
-        """Blink/identify a device via SlavePing (0x110A); unicast to device.ip."""
-        if not device.ip or device.ip in {"0.0.0.0", "255.255.255.255"}:
-            raise IVentConnectionError(
-                f"Device {device.mac} has no usable LAN IP for identify"
-            )
-        rpc = await self._rpc_call(
-            build_request=lambda req_id, mac, now: encode_slave_ping_request(
-                location_id=self.location_id,
-                request_id=req_id,
-                device_mac=mac,
-                unix_seconds=now,
-            ),
-            expected_type=MessageType.ACK_RESP,
-            expected_body="ack",
-            host=device.ip,
-            dest_mac=device.mac,
-        )
-        if rpc.ack.status != 0:
-            raise IVentAckError(rpc.ack.status)
+        """Blink/identify a device via SlavePing flag=1; unicast to device.ip."""
+        await self._slave_ping(device, SlavePingFlag.IDENTIFY)
+
+    async def mark_filter_cleaned(self, device: Device) -> None:
+        """Mark filter cleaned via SlavePing flag=18; unicast to device.ip."""
+        await self._slave_ping(device, SlavePingFlag.FILTER_CLEANED)
 
     async def set_device_reverse_flow(
         self,
@@ -331,6 +319,31 @@ class IVentClient:
                 device_mac=mac,
                 unix_seconds=now,
                 reverse_flow=reverse_flow,
+            ),
+            expected_type=MessageType.ACK_RESP,
+            expected_body="ack",
+            host=device.ip,
+            dest_mac=device.mac,
+        )
+        if rpc.ack.status != 0:
+            raise IVentAckError(rpc.ack.status)
+
+    async def _slave_ping(
+        self,
+        device: Device,
+        flag: SlavePingFlag | int,
+    ) -> None:
+        if not device.ip or device.ip in {"0.0.0.0", "255.255.255.255"}:
+            raise IVentConnectionError(
+                f"Device {device.mac} has no usable LAN IP for SlavePing"
+            )
+        rpc = await self._rpc_call(
+            build_request=lambda req_id, mac, now: encode_slave_ping_request(
+                location_id=self.location_id,
+                request_id=req_id,
+                device_mac=mac,
+                unix_seconds=now,
+                flag=int(flag),
             ),
             expected_type=MessageType.ACK_RESP,
             expected_body="ack",
