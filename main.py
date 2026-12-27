@@ -1,4 +1,4 @@
-"""Local CLI script for exercising pyivent against a real i-Vent location."""
+"""Interactive local CLI for exercising pyivent against a real i-Vent location."""
 
 from __future__ import annotations
 
@@ -9,11 +9,16 @@ import sys
 
 from pyivent import (
     DEFAULT_PORT,
+    BypassRotation,
+    Device,
+    FanSpeed,
     Group,
     GroupStateUpdate,
     IVentClient,
     IVentError,
     RemoteControl,
+    SpecialMode,
+    WorkModeFamily,
 )
 
 
@@ -43,7 +48,10 @@ def _format_remote(remote: RemoteControl) -> str:
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Discover an i-Vent master and print groups, devices, and remotes.",
+        description=(
+            "Discover an i-Vent master, then open a small interactive menu "
+            "to call library methods against live devices."
+        ),
     )
     env_loc = os.environ.get("IVENT_LOCATION_ID")
     parser.add_argument(
@@ -90,12 +98,210 @@ def _parse_args() -> argparse.Namespace:
         default=3.0,
         help="RPC / discovery timeout in seconds (default: %(default)s)",
     )
-    parser.add_argument(
-        "--listen",
-        action="store_true",
-        help="Stay connected and print live GroupState broadcasts until Ctrl+C",
-    )
     return parser.parse_args()
+
+
+async def _ask(prompt: str) -> str:
+    return (await asyncio.to_thread(input, prompt)).strip()
+
+
+async def _pick_index(prompt: str, count: int) -> int | None:
+    raw = await _ask(prompt)
+    if not raw:
+        return None
+    try:
+        index = int(raw)
+    except ValueError:
+        print("  Not a number.")
+        return None
+    if not 1 <= index <= count:
+        print(f"  Pick 1..{count}.")
+        return None
+    return index - 1
+
+
+def _print_groups(groups: list[Group]) -> None:
+    print(f"\n=== Groups ({len(groups)}) ===")
+    for i, group in enumerate(groups, start=1):
+        print(
+            f"  [{i}] 0x{group.id:08x} {group.name} "
+            f"(live_cycle={group.live_cycle_a}/{group.live_cycle_b}s)"
+        )
+        print(f"      remote: {_format_remote(group.remote)}")
+
+
+def _print_devices(devices: list[Device], groups_by_id: dict[int, Group]) -> None:
+    print(f"\n=== Devices ({len(devices)}) ===")
+    for i, device in enumerate(devices, start=1):
+        group = groups_by_id.get(device.group_id)
+        group_label = (
+            f"{group.name} (0x{device.group_id:08x})"
+            if group is not None
+            else f"0x{device.group_id:08x}"
+        )
+        print(
+            f"  [{i}] {device.name} | mac={device.mac} | ip={device.ip} | "
+            f"group={group_label} | rssi={device.rssi} dBm | "
+            f"alive={device.alive} | reverse_flow={device.reverse_flow} | "
+            f"fw={device.firmware_version} | status={device.status}"
+        )
+
+
+async def _refresh(
+    client: IVentClient,
+) -> tuple[list[Group], list[Device], dict[int, Group]]:
+    groups, devices = await asyncio.gather(client.get_groups(), client.get_devices())
+    return groups, devices, {group.id: group for group in groups}
+
+
+async def _set_group_remote_menu(
+    client: IVentClient,
+    groups: list[Group],
+) -> list[Group]:
+    if not groups:
+        print("  No groups loaded. Refresh first.")
+        return groups
+
+    _print_groups(groups)
+    picked = await _pick_index("Group # (empty cancels): ", len(groups))
+    if picked is None:
+        return groups
+    group = groups[picked]
+    remote = group.remote
+
+    print(
+        "\n  Edit: [1] power  [2] speed  [3] family  [4] rotation  "
+        "[5] special  [Enter] cancel"
+    )
+    choice = await _ask("  Choice: ")
+    updated: RemoteControl | None = None
+
+    if choice == "1":
+        on = (await _ask("  Power on? [y/N]: ")).lower().startswith("y")
+        updated = remote.with_power(on)
+    elif choice == "2":
+        print("  Speed: [1] low  [2] medium  [3] high")
+        speed_pick = await _pick_index("  Speed #: ", 3)
+        if speed_pick is not None:
+            updated = remote.with_speed(FanSpeed(speed_pick + 1))
+    elif choice == "3":
+        print("  Family: [1] Heat Recovery  [2] Bypass")
+        fam_pick = await _pick_index("  Family #: ", 2)
+        if fam_pick is not None:
+            updated = remote.with_family(WorkModeFamily(fam_pick + 1))
+    elif choice == "4":
+        print("  Rotation: [1] Forward  [2] Reverse")
+        rot_pick = await _pick_index("  Rotation #: ", 2)
+        if rot_pick is not None:
+            updated = remote.with_bypass_rotation(BypassRotation(rot_pick + 1))
+    elif choice == "5":
+        print("  Special: [1] off  [2] Boost  [3] Snooze  [4] Night")
+        sp_pick = await _pick_index("  Special #: ", 4)
+        if sp_pick is not None:
+            updated = remote.with_special_mode(SpecialMode(sp_pick))
+    else:
+        print("  Cancelled.")
+        return groups
+
+    if updated is None:
+        return groups
+
+    print(f"  Writing: {_format_remote(updated)}")
+    await client.set_group_remote(group.id, updated)
+    print("  Ack OK. Refreshing groups...")
+    groups, _, _ = await _refresh(client)
+    return groups
+
+
+async def _repl(client: IVentClient) -> None:
+    groups, devices, groups_by_id = await _refresh(client)
+    _print_groups(groups)
+    _print_devices(devices, groups_by_id)
+
+    def _on_push(update: GroupStateUpdate) -> None:
+        name = (
+            groups_by_id[update.group_id].name
+            if update.group_id in groups_by_id
+            else f"0x{update.group_id:08x}"
+        )
+        print(
+            f"\n  [push] {name} (0x{update.group_id:08x}): "
+            f"{_format_remote(update.remote)}"
+        )
+
+    unsub_push = client.on_group_state(_on_push)
+    print("\nGroupState pushes print live while you use the menu.")
+    print("Ctrl+C or [0] to quit.")
+
+    try:
+        while True:
+            print(
+                "\n"
+                "  [1] Refresh directory\n"
+                "  [2] Show groups\n"
+                "  [3] Show devices\n"
+                "  [4] Identify device\n"
+                "  [5] Network hash\n"
+                "  [6] Master info\n"
+                "  [7] Time config\n"
+                "  [8] Set group remote\n"
+                "  [0] Quit"
+            )
+            choice = await _ask("> ")
+
+            try:
+                if choice in {"0", "q", "quit", "exit"}:
+                    return
+                if choice == "1":
+                    groups, devices, groups_by_id = await _refresh(client)
+                    net_hash = await client.get_network_hash()
+                    print(
+                        f"  Reloaded {len(groups)} groups, {len(devices)} devices, "
+                        f"hash=0x{net_hash:016x}"
+                    )
+                elif choice == "2":
+                    _print_groups(groups)
+                elif choice == "3":
+                    _print_devices(devices, groups_by_id)
+                elif choice == "4":
+                    if not devices:
+                        print("  No devices loaded. Refresh first.")
+                        continue
+                    _print_devices(devices, groups_by_id)
+                    picked = await _pick_index(
+                        "Device # to identify (empty cancels): ",
+                        len(devices),
+                    )
+                    if picked is None:
+                        continue
+                    device = devices[picked]
+                    print(
+                        f"  Identifying {device.name} ({device.mac} @ {device.ip})..."
+                    )
+                    await client.identify_device(device)
+                    print("  Ack OK.")
+                elif choice == "5":
+                    net_hash = await client.get_network_hash()
+                    print(f"  network_hash=0x{net_hash:016x} ({net_hash})")
+                elif choice == "6":
+                    info = await client.get_master_info()
+                    print(
+                        f"  {info.name} | mac={info.mac} | role={info.role} | "
+                        f"fw={info.firmware_version} "
+                        f"({info.version_string} {info.build})"
+                    )
+                elif choice == "7":
+                    cfg = await client.get_time_config()
+                    print(f"  tz={cfg.tz}")
+                elif choice == "8":
+                    groups = await _set_group_remote_menu(client, groups)
+                    groups_by_id = {group.id: group for group in groups}
+                else:
+                    print("  Unknown choice.")
+            except IVentError as err:
+                print(f"  Error: {err}")
+    finally:
+        unsub_push()
 
 
 async def _run(args: argparse.Namespace) -> None:
@@ -117,14 +323,11 @@ async def _run(args: argparse.Namespace) -> None:
             hello = await client.discover()
             print(f"Found master: {hello.ip} ({hello.mac}), stamp={hello.stamp}")
 
-        master_info, time_config, net_hash, groups, devices = await asyncio.gather(
+        master_info, time_config, net_hash = await asyncio.gather(
             client.get_master_info(),
             client.get_time_config(),
             client.get_network_hash(),
-            client.get_groups(),
-            client.get_devices(),
         )
-
         print("\n=== Master ===")
         print(
             f"  {master_info.name} | ip={client.master_ip} | mac={master_info.mac} | "
@@ -132,47 +335,7 @@ async def _run(args: argparse.Namespace) -> None:
             f"{master_info.build}) | tz={time_config.tz} | hash=0x{net_hash:016x}"
         )
 
-        groups_by_id: dict[int, Group] = {group.id: group for group in groups}
-
-        print(f"\n=== Groups & Remotes ({len(groups)}) ===")
-        for group in groups:
-            print(
-                f"  [0x{group.id:08x}] {group.name} "
-                f"(live_cycle={group.live_cycle_a}/{group.live_cycle_b}s)"
-            )
-            print(f"    remote: {_format_remote(group.remote)}")
-
-        print(f"\n=== Devices ({len(devices)}) ===")
-        for device in devices:
-            group_name = (
-                groups_by_id[device.group_id].name
-                if device.group_id in groups_by_id
-                else f"0x{device.group_id:08x}"
-            )
-            print(
-                f"  {device.name} | mac={device.mac} | ip={device.ip} | "
-                f"group={group_name} (0x{device.group_id:08x}) | "
-                f"rssi={device.rssi} dBm | alive={device.alive} | "
-                f"reverse_flow={device.reverse_flow} | fw={device.firmware_version} | "
-                f"status={device.status}"
-            )
-
-        if args.listen:
-            print("\nListening for GroupState broadcasts (Ctrl+C to stop)...")
-
-            def _on_push(update: GroupStateUpdate) -> None:
-                name = (
-                    groups_by_id[update.group_id].name
-                    if update.group_id in groups_by_id
-                    else f"0x{update.group_id:08x}"
-                )
-                print(
-                    f"  [push] {name} (0x{update.group_id:08x}): "
-                    f"{_format_remote(update.remote)}"
-                )
-
-            client.on_group_state(_on_push)
-            await asyncio.Event().wait()
+        await _repl(client)
 
 
 def main() -> int:
@@ -180,6 +343,7 @@ def main() -> int:
     try:
         asyncio.run(_run(args))
     except KeyboardInterrupt:
+        print()
         return 0
     except IVentError as err:
         print(f"Error: {err}", file=sys.stderr)

@@ -107,13 +107,10 @@ client = IVentClient(
 
 ### Local test CLI (`main.py`)
 
-A small script at the repository root prints primary node info, groups, remotes, and devices for a live location on your LAN:
+Interactive menu against a live location: refresh directory, identify a device, read hash/master/time, and write group remotes. GroupState pushes print as they arrive.
 
 ```bash
 uv run python main.py --location-id <YOUR_LOCATION_ID> --broadcast <SUBNET>.255
-
-# Also stay connected and print live GroupState pushes until Ctrl+C
-uv run python main.py --location-id <YOUR_LOCATION_ID> --broadcast <SUBNET>.255 --listen
 ```
 
 You can also pass `--master-ip` and `--master-mac` to skip discovery, or set `IVENT_LOCATION_ID` in the environment.
