@@ -19,6 +19,7 @@ from pyivent.codec import (
     encode_device_list_request,
     encode_group_list_request,
     encode_master_info_request,
+    encode_modify_device_request,
     encode_modify_group_request,
     encode_network_hash_request,
     encode_seek,
@@ -304,6 +305,32 @@ class IVentClient:
                 request_id=req_id,
                 device_mac=mac,
                 unix_seconds=now,
+            ),
+            expected_type=MessageType.ACK_RESP,
+            expected_body="ack",
+            host=device.ip,
+            dest_mac=device.mac,
+        )
+        if rpc.ack.status != 0:
+            raise IVentAckError(rpc.ack.status)
+
+    async def set_device_reverse_flow(
+        self,
+        device: Device,
+        reverse_flow: bool,
+    ) -> None:
+        """Set device reverse_flow via ModifyDevice (0x1106); unicast to device.ip."""
+        if not device.ip or device.ip in {"0.0.0.0", "255.255.255.255"}:
+            raise IVentConnectionError(
+                f"Device {device.mac} has no usable LAN IP for ModifyDevice"
+            )
+        rpc = await self._rpc_call(
+            build_request=lambda req_id, mac, now: encode_modify_device_request(
+                location_id=self.location_id,
+                request_id=req_id,
+                device_mac=mac,
+                unix_seconds=now,
+                reverse_flow=reverse_flow,
             ),
             expected_type=MessageType.ACK_RESP,
             expected_body="ack",

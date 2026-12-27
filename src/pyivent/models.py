@@ -7,6 +7,8 @@ from enum import IntEnum
 
 DEFAULT_PORT = 1028
 MODIFY_GROUP_REMOTE_MASK = 0x102
+# ModifyDevice.mask bit 1 = reverse_flow (field 1).
+MODIFY_DEVICE_REVERSE_FLOW_MASK = 0x2
 # SlavePing.request field 1; only value observed for the app identify action.
 SLAVE_PING_FLAG = 1
 

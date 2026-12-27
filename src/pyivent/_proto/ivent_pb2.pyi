@@ -57,7 +57,7 @@ class GroupState(_message.Message):
     def __init__(self, remote: _Optional[_Union[RemoteControl, _Mapping]] = ..., group_id: _Optional[int] = ...) -> None: ...
 
 class Rpc(_message.Message):
-    __slots__ = ("location_id", "request_id", "reserved", "source_node", "dest_node", "unix_seconds", "direction", "master_info", "telemetry", "ack", "slave_ping", "group_list_request", "group_list", "device_list_request", "device_list", "modify_group", "network_hash_request", "network_hash", "time_config_request", "time_config")
+    __slots__ = ("location_id", "request_id", "reserved", "source_node", "dest_node", "unix_seconds", "direction", "master_info", "telemetry", "modify_device", "ack", "slave_ping", "group_list_request", "group_list", "device_list_request", "device_list", "modify_group", "network_hash_request", "network_hash", "time_config_request", "time_config")
     LOCATION_ID_FIELD_NUMBER: _ClassVar[int]
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
     RESERVED_FIELD_NUMBER: _ClassVar[int]
@@ -67,6 +67,7 @@ class Rpc(_message.Message):
     DIRECTION_FIELD_NUMBER: _ClassVar[int]
     MASTER_INFO_FIELD_NUMBER: _ClassVar[int]
     TELEMETRY_FIELD_NUMBER: _ClassVar[int]
+    MODIFY_DEVICE_FIELD_NUMBER: _ClassVar[int]
     ACK_FIELD_NUMBER: _ClassVar[int]
     SLAVE_PING_FIELD_NUMBER: _ClassVar[int]
     GROUP_LIST_REQUEST_FIELD_NUMBER: _ClassVar[int]
@@ -87,6 +88,7 @@ class Rpc(_message.Message):
     direction: int
     master_info: MasterInfo
     telemetry: Telemetry
+    modify_device: ModifyDevice
     ack: Ack
     slave_ping: SlavePing
     group_list_request: PageQuery
@@ -98,7 +100,7 @@ class Rpc(_message.Message):
     network_hash: NetworkHash
     time_config_request: Empty
     time_config: TimeConfig
-    def __init__(self, location_id: _Optional[int] = ..., request_id: _Optional[int] = ..., reserved: _Optional[int] = ..., source_node: _Optional[int] = ..., dest_node: _Optional[int] = ..., unix_seconds: _Optional[int] = ..., direction: _Optional[int] = ..., master_info: _Optional[_Union[MasterInfo, _Mapping]] = ..., telemetry: _Optional[_Union[Telemetry, _Mapping]] = ..., ack: _Optional[_Union[Ack, _Mapping]] = ..., slave_ping: _Optional[_Union[SlavePing, _Mapping]] = ..., group_list_request: _Optional[_Union[PageQuery, _Mapping]] = ..., group_list: _Optional[_Union[GroupList, _Mapping]] = ..., device_list_request: _Optional[_Union[PageQuery, _Mapping]] = ..., device_list: _Optional[_Union[DeviceList, _Mapping]] = ..., modify_group: _Optional[_Union[ModifyGroup, _Mapping]] = ..., network_hash_request: _Optional[_Union[Empty, _Mapping]] = ..., network_hash: _Optional[_Union[NetworkHash, _Mapping]] = ..., time_config_request: _Optional[_Union[Empty, _Mapping]] = ..., time_config: _Optional[_Union[TimeConfig, _Mapping]] = ...) -> None: ...
+    def __init__(self, location_id: _Optional[int] = ..., request_id: _Optional[int] = ..., reserved: _Optional[int] = ..., source_node: _Optional[int] = ..., dest_node: _Optional[int] = ..., unix_seconds: _Optional[int] = ..., direction: _Optional[int] = ..., master_info: _Optional[_Union[MasterInfo, _Mapping]] = ..., telemetry: _Optional[_Union[Telemetry, _Mapping]] = ..., modify_device: _Optional[_Union[ModifyDevice, _Mapping]] = ..., ack: _Optional[_Union[Ack, _Mapping]] = ..., slave_ping: _Optional[_Union[SlavePing, _Mapping]] = ..., group_list_request: _Optional[_Union[PageQuery, _Mapping]] = ..., group_list: _Optional[_Union[GroupList, _Mapping]] = ..., device_list_request: _Optional[_Union[PageQuery, _Mapping]] = ..., device_list: _Optional[_Union[DeviceList, _Mapping]] = ..., modify_group: _Optional[_Union[ModifyGroup, _Mapping]] = ..., network_hash_request: _Optional[_Union[Empty, _Mapping]] = ..., network_hash: _Optional[_Union[NetworkHash, _Mapping]] = ..., time_config_request: _Optional[_Union[Empty, _Mapping]] = ..., time_config: _Optional[_Union[TimeConfig, _Mapping]] = ...) -> None: ...
 
 class Empty(_message.Message):
     __slots__ = ()
@@ -367,6 +369,14 @@ class RemoteControl(_message.Message):
     current_mode_duration_in: int
     current_mode_duration_out: int
     def __init__(self, special_mode: _Optional[int] = ..., work_mode: _Optional[int] = ..., bypass_rotation: _Optional[int] = ..., remote_control_work_mode: _Optional[int] = ..., remote_control_speed: _Optional[int] = ..., special_mode_ends_at: _Optional[int] = ..., work_mode_changed_at: _Optional[int] = ..., current_mode_duration_in: _Optional[int] = ..., current_mode_duration_out: _Optional[int] = ...) -> None: ...
+
+class ModifyDevice(_message.Message):
+    __slots__ = ("reverse_flow", "mask")
+    REVERSE_FLOW_FIELD_NUMBER: _ClassVar[int]
+    MASK_FIELD_NUMBER: _ClassVar[int]
+    reverse_flow: bool
+    mask: int
+    def __init__(self, reverse_flow: bool = ..., mask: _Optional[int] = ...) -> None: ...
 
 class ModifyGroup(_message.Message):
     __slots__ = ("group_id", "remote", "mask")

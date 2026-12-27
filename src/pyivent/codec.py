@@ -10,6 +10,7 @@ from google.protobuf.message import DecodeError
 from pyivent._proto import ivent_pb2
 from pyivent.exceptions import IVentProtocolError
 from pyivent.models import (
+    MODIFY_DEVICE_REVERSE_FLOW_MASK,
     MODIFY_GROUP_REMOTE_MASK,
     SLAVE_PING_FLAG,
     BypassRotation,
@@ -46,6 +47,7 @@ class MessageType(IntEnum):
     DEVICE_LIST_REQ = 0x010C
     NETWORK_HASH_REQ = 0x0117
     TIME_CONFIG_REQ = 0x0119
+    MODIFY_DEVICE_REQ = 0x1106
     SLAVE_PING_REQ = 0x110A
     MODIFY_GROUP_REQ = 0x1112
 
@@ -263,6 +265,28 @@ def encode_slave_ping_request(
         unix_seconds=unix_seconds,
     )
     datagram.rpc.slave_ping.flag = flag
+    return datagram.SerializeToString()
+
+
+def encode_modify_device_request(
+    *,
+    location_id: int,
+    request_id: int,
+    device_mac: str,
+    unix_seconds: int,
+    reverse_flow: bool,
+    mask: int = MODIFY_DEVICE_REVERSE_FLOW_MASK,
+) -> bytes:
+    """Build a 0x1106 ModifyDevice request datagram (unicast to the device)."""
+    datagram = _new_rpc_datagram(
+        MessageType.MODIFY_DEVICE_REQ,
+        location_id=location_id,
+        request_id=request_id,
+        dest_mac=device_mac,
+        unix_seconds=unix_seconds,
+    )
+    datagram.rpc.modify_device.reverse_flow = reverse_flow
+    datagram.rpc.modify_device.mask = mask
     return datagram.SerializeToString()
 
 

@@ -213,6 +213,44 @@ async def _set_group_remote_menu(
     return groups
 
 
+async def _set_device_reverse_flow_menu(
+    client: IVentClient,
+    devices: list[Device],
+    groups_by_id: dict[int, Group],
+) -> list[Device]:
+    if not devices:
+        print("  No devices loaded. Refresh first.")
+        return devices
+
+    _print_devices(devices, groups_by_id)
+    picked = await _pick_index("Device # (empty cancels): ", len(devices))
+    if picked is None:
+        return devices
+    device = devices[picked]
+    print(
+        f"  {device.name} ({device.mac} @ {device.ip}): "
+        f"reverse_flow={device.reverse_flow}"
+    )
+    answer = (await _ask("  Set reverse_flow on? [y/N] (empty cancels): ")).lower()
+    if not answer:
+        print("  Cancelled.")
+        return devices
+    reverse_flow = answer.startswith("y")
+    before_hash = await client.get_network_hash()
+    print(f"  Writing reverse_flow={reverse_flow}...")
+    await client.set_device_reverse_flow(device, reverse_flow)
+    print("  Ack OK. Refreshing devices (hash should change)...")
+    _, devices, _ = await _refresh(client)
+    after_hash = await client.get_network_hash()
+    updated = next((d for d in devices if d.mac == device.mac), None)
+    shown = updated.reverse_flow if updated is not None else "?"
+    print(
+        f"  reverse_flow now={shown} | "
+        f"hash 0x{before_hash:016x} -> 0x{after_hash:016x}"
+    )
+    return devices
+
+
 async def _repl(client: IVentClient) -> None:
     groups, devices, groups_by_id = await _refresh(client)
     _print_groups(groups)
@@ -245,6 +283,7 @@ async def _repl(client: IVentClient) -> None:
                 "  [6] Master info\n"
                 "  [7] Time config\n"
                 "  [8] Set group remote\n"
+                "  [9] Set device reverse_flow\n"
                 "  [0] Quit"
             )
             choice = await _ask("> ")
@@ -296,6 +335,10 @@ async def _repl(client: IVentClient) -> None:
                 elif choice == "8":
                     groups = await _set_group_remote_menu(client, groups)
                     groups_by_id = {group.id: group for group in groups}
+                elif choice == "9":
+                    devices = await _set_device_reverse_flow_menu(
+                        client, devices, groups_by_id
+                    )
                 else:
                     print("  Unknown choice.")
             except IVentError as err:

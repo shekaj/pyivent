@@ -13,6 +13,7 @@ from pyivent.codec import (
     encode_device_list_request,
     encode_group_list_request,
     encode_master_info_request,
+    encode_modify_device_request,
     encode_modify_group_request,
     encode_network_hash_request,
     encode_seek,
@@ -32,6 +33,7 @@ from pyivent.codec import (
 )
 from pyivent.exceptions import IVentProtocolError
 from pyivent.models import (
+    MODIFY_DEVICE_REVERSE_FLOW_MASK,
     MODIFY_GROUP_REMOTE_MASK,
     SLAVE_PING_FLAG,
     BypassRotation,
@@ -181,6 +183,26 @@ def test_rpc_request_encoders_preserve_explicit_zeros_and_empty_bodies() -> None
     assert dg.rpc.dest_node == mac_to_int(SLAVE_MAC)
     assert dg.rpc.WhichOneof("body") == "slave_ping"
     assert dg.rpc.slave_ping.flag == SLAVE_PING_FLAG
+
+    # ModifyDevice / reverse_flow (unicast to device; explicit false is encoded)
+    for reverse_flow, expected_hex_suffix in (
+        (True, "080199060200000000000000"),
+        (False, "080099060200000000000000"),
+    ):
+        raw = encode_modify_device_request(
+            location_id=LOCATION_ID,
+            request_id=6,
+            device_mac=SLAVE_MAC,
+            unix_seconds=1700000006,
+            reverse_flow=reverse_flow,
+        )
+        dg = decode_datagram(raw)
+        assert dg.type == int(MessageType.MODIFY_DEVICE_REQ)
+        assert dg.rpc.dest_node == mac_to_int(SLAVE_MAC)
+        assert dg.rpc.WhichOneof("body") == "modify_device"
+        assert dg.rpc.modify_device.reverse_flow is reverse_flow
+        assert dg.rpc.modify_device.mask == MODIFY_DEVICE_REVERSE_FLOW_MASK
+        assert dg.rpc.modify_device.SerializeToString().hex() == expected_hex_suffix
 
 
 def test_modify_group_request_encodes_explicit_zeros_and_mask() -> None:

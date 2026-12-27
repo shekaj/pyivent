@@ -107,6 +107,7 @@ class MockMaster:
             current_mode_duration_out=65,
         )
         self.received_modify: list[ivent_pb2.ModifyGroup] = []
+        self.received_modify_device: list[ivent_pb2.ModifyDevice] = []
         self.received_slave_pings: list[ivent_pb2.SlavePing] = []
         self.override_response: Callable[[ivent_pb2.Datagram], bytes] | None = None
 
@@ -276,6 +277,18 @@ class MockMaster:
                     bus.deliver(push)
         elif dg.type == int(MessageType.SLAVE_PING_REQ):
             self.received_slave_pings.append(rpc.slave_ping)
+            bus.deliver(
+                ivent_pb2.Datagram(
+                    type=int(MessageType.ACK_RESP),
+                    version=PROTOCOL_VERSION,
+                    rpc=ivent_pb2.Rpc(
+                        **base_rpc,
+                        ack=ivent_pb2.Ack(status=self.ack_status),
+                    ),
+                ).SerializeToString()
+            )
+        elif dg.type == int(MessageType.MODIFY_DEVICE_REQ):
+            self.received_modify_device.append(rpc.modify_device)
             bus.deliver(
                 ivent_pb2.Datagram(
                     type=int(MessageType.ACK_RESP),
@@ -499,6 +512,64 @@ async def test_client_identify_device(
         master.ack_status = 3
         with pytest.raises(IVentAckError) as exc_info:
             await client.identify_device(device)
+        assert exc_info.value.status == 3
+
+
+async def test_client_set_device_reverse_flow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    master = MockMaster()
+    buses, mock_sock = _wire_mock_network(monkeypatch, master)
+    device = Device(
+        mac=SLAVE_MAC,
+        group_id=GROUP_ID,
+        rssi=-65,
+        alive=True,
+        reverse_flow=False,
+        name="Living Room",
+        firmware_version=FirmwareVersion.from_int(204070000),
+        ip=SLAVE_IP,
+        status=1024,
+    )
+
+    async with IVentClient(
+        LOCATION_ID,
+        sock=mock_sock,
+        timeout=0.5,
+        retries=0,
+        clock=lambda: 1700000000,
+    ) as client:
+        await client.set_device_reverse_flow(device, True)
+        assert len(master.received_modify_device) == 1
+        assert master.received_modify_device[0].reverse_flow is True
+        assert master.received_modify_device[0].mask == 0x2
+        assert buses[0].sent[-1][1] == (SLAVE_IP, 1028)
+        sent = decode_datagram(buses[0].sent[-1][0])
+        assert sent.type == int(MessageType.MODIFY_DEVICE_REQ)
+        assert sent.rpc.dest_node == mac_to_int(SLAVE_MAC)
+
+        await client.set_device_reverse_flow(device, False)
+        assert master.received_modify_device[-1].reverse_flow is False
+
+        with pytest.raises(IVentConnectionError, match="no usable LAN IP"):
+            await client.set_device_reverse_flow(
+                Device(
+                    mac=SLAVE_MAC,
+                    group_id=GROUP_ID,
+                    rssi=-65,
+                    alive=True,
+                    reverse_flow=False,
+                    name="Living Room",
+                    firmware_version=FirmwareVersion.from_int(204070000),
+                    ip="0.0.0.0",
+                    status=1024,
+                ),
+                True,
+            )
+
+        master.ack_status = 3
+        with pytest.raises(IVentAckError) as exc_info:
+            await client.set_device_reverse_flow(device, True)
         assert exc_info.value.status == 3
 
 

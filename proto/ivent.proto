@@ -9,7 +9,7 @@ package pyivent;
 
 // Top-level UDP datagram envelope.
 message Datagram {
-  // Message type (1=seek, 2=hello, 6=group_state, 0x0101..0x1112 / 0x110A=request, 0x8101..0x81FF=response).
+  // Message type (1=seek, 2=hello, 6=group_state, 0x0101..0x1112 / 0x1106 / 0x110A=request, 0x8101..0x81FF=response).
   optional uint32 type = 1;
   // Protocol version (always 1).
   optional uint32 version = 2;
@@ -63,7 +63,8 @@ message Rpc {
   oneof body {
     MasterInfo master_info = 65;          // 0x8101 response
     Telemetry telemetry = 67;             // 0x8102 response
-    Ack ack = 77;                         // 0x81FF response (ModifyGroup, SlavePing)
+    ModifyDevice modify_device = 72;      // 0x1106 request
+    Ack ack = 77;                         // 0x81FF response (ModifyDevice, ModifyGroup, SlavePing)
     SlavePing slave_ping = 78;            // 0x110A request
     PageQuery group_list_request = 79;    // 0x010B request
     GroupList group_list = 80;            // 0x810B response
@@ -237,6 +238,12 @@ message RemoteControl {
   optional uint64 work_mode_changed_at = 7;
   optional uint32 current_mode_duration_in = 8;
   optional uint32 current_mode_duration_out = 9;
+}
+
+// Device write payload (field 72, type 0x1106). Unicast to the device.
+message ModifyDevice {
+  optional bool reverse_flow = 1; // Invert device fan phase (airflow formula offset)
+  optional fixed64 mask = 99;     // 0x2 for reverse_flow only
 }
 
 // Group write payload (field 88, type 0x1112).
