@@ -6,7 +6,11 @@ from dataclasses import dataclass, replace
 from enum import IntEnum, IntFlag
 
 DEFAULT_PORT = 1028
-MODIFY_GROUP_REMOTE_MASK = 0x102
+# ModifyGroup.mask bit N = field N. group_id is always included (bit 1).
+MODIFY_GROUP_REMOTE_MASK = 0x102  # group_id + remote
+MODIFY_GROUP_LED_MASK = 0x42  # group_id + led_mode
+MODIFY_GROUP_BUZZER_MASK = 0x82  # group_id + buzzer_mode
+MODIFY_GROUP_LED_BUZZER_MASK = 0xC2  # group_id + led_mode + buzzer_mode
 # ModifyDevice.mask bit 1 = reverse_flow (field 1).
 MODIFY_DEVICE_REVERSE_FLOW_MASK = 0x2
 
@@ -82,6 +86,25 @@ class DeviceStatus(IntFlag):
     """
 
     FILTER_DIRTY = 0x400
+
+
+class LedWorkMode(IntEnum):
+    """Group LED mode (ModifyGroup field 6 / GroupDetail field 5)."""
+
+    OFF = 0
+    ON = 1
+    DEBUG = 2
+    OFF_WITH_ERR = 3
+
+
+class BuzzerWorkMode(IntEnum):
+    """Group buzzer mode (ModifyGroup field 7 / GroupDetail field 6)."""
+
+    OFF = 0
+    ON = 1
+    DEBUG = 2
+    OFF_WITH_ERR = 3
+    ON_MUTE_ERR = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +204,23 @@ class Group:
     name: str
     remote: RemoteControl
     profile: GroupProfile | None = None
+    live_cycle_a: int = 0
+    live_cycle_b: int = 0
+    trailing: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class GroupDetail:
+    """Full per-group config from 0x0113 (LED, buzzer, remote, cycles)."""
+
+    id: int
+    name: str
+    remote: RemoteControl
+    led_mode: LedWorkMode | int
+    buzzer_mode: BuzzerWorkMode | int
+    enable_schedule: bool = True
+    profile: GroupProfile | None = None
+    changed_at: int = 0
     live_cycle_a: int = 0
     live_cycle_b: int = 0
     trailing: int = 0

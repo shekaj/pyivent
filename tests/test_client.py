@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from pyivent import (
+    BuzzerWorkMode,
     BypassRotation,
     Device,
     DeviceStatus,
@@ -21,6 +22,7 @@ from pyivent import (
     IVentConnectionError,
     IVentProtocolError,
     IVentTimeoutError,
+    LedWorkMode,
     RemoteControl,
     SpecialMode,
     WorkMode,
@@ -36,6 +38,7 @@ from pyivent.codec import (
     mac_to_int,
     remote_control_to_proto,
 )
+from pyivent.models import MODIFY_GROUP_LED_BUZZER_MASK, MODIFY_GROUP_LED_MASK
 from pyivent.transport import Address
 
 LOCATION_ID = 0x1122334455667788
@@ -96,6 +99,8 @@ class MockMaster:
         self.drop_next = 0
         self.drop_all = False
         self.network_hash = 0xCAFEBABE12345678
+        self.led_mode = LedWorkMode.OFF
+        self.buzzer_mode = BuzzerWorkMode.OFF
         self.remote = RemoteControl(
             special_mode=SpecialMode.OFF,
             work_mode=WorkMode.HEAT_RECOVERY_MEDIUM,
@@ -250,8 +255,33 @@ class MockMaster:
                 ),
             )
             bus.deliver(reply.SerializeToString())
+        elif dg.type == int(MessageType.GROUP_DETAIL_REQ):
+            reply = ivent_pb2.Datagram(
+                type=int(MessageType.GROUP_DETAIL_RESP),
+                version=PROTOCOL_VERSION,
+                rpc=ivent_pb2.Rpc(
+                    **base_rpc,
+                    group_detail=ivent_pb2.GroupDetail(
+                        enable_schedule=1,
+                        name="Living Room",
+                        remote=remote_control_to_proto(self.remote),
+                        led_mode=int(self.led_mode),
+                        buzzer_mode=int(self.buzzer_mode),
+                        changed_at=1700000100,
+                        group_id=rpc.group_detail_request.group_id,
+                        live_cycle_a=65,
+                        live_cycle_b=65,
+                        trailing=0,
+                    ),
+                ),
+            )
+            bus.deliver(reply.SerializeToString())
         elif dg.type == int(MessageType.MODIFY_GROUP_REQ):
             self.received_modify.append(rpc.modify_group)
+            if rpc.modify_group.HasField("led_mode"):
+                self.led_mode = rpc.modify_group.led_mode
+            if rpc.modify_group.HasField("buzzer_mode"):
+                self.buzzer_mode = rpc.modify_group.buzzer_mode
             ack = ivent_pb2.Datagram(
                 type=int(MessageType.ACK_RESP),
                 version=PROTOCOL_VERSION,
@@ -261,7 +291,7 @@ class MockMaster:
                 ),
             )
             bus.deliver(ack.SerializeToString())
-            if self.ack_status == 0:
+            if self.ack_status == 0 and rpc.modify_group.HasField("remote"):
                 push = ivent_pb2.Datagram(
                     type=int(MessageType.GROUP_STATE),
                     version=PROTOCOL_VERSION,
@@ -382,6 +412,62 @@ async def test_client_discover_reads_write_and_deduplicated_push(
         await client.set_group_remote(GROUP_ID, updated.with_power(False))
         await asyncio.sleep(0)
         assert len(pushes) == 1
+
+
+async def test_client_group_detail_and_led_buzzer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    master = MockMaster()
+    master.led_mode = LedWorkMode.OFF
+    master.buzzer_mode = BuzzerWorkMode.ON_MUTE_ERR
+    _buses, mock_sock = _wire_mock_network(monkeypatch, master)
+    pushes: list[GroupStateUpdate] = []
+
+    async with IVentClient(
+        LOCATION_ID,
+        master_ip=MASTER_IP,
+        master_mac=MASTER_MAC,
+        sock=mock_sock,
+        timeout=0.5,
+        clock=lambda: 1700000000,
+    ) as client:
+        client.on_group_state(pushes.append)
+
+        detail = await client.get_group_detail(GROUP_ID)
+        assert detail.id == GROUP_ID
+        assert detail.name == "Living Room"
+        assert detail.led_mode is LedWorkMode.OFF
+        assert detail.buzzer_mode is BuzzerWorkMode.ON_MUTE_ERR
+        assert detail.enable_schedule is True
+        assert detail.live_cycle_a == 65
+
+        await client.set_group_led_buzzer(GROUP_ID, led_mode=LedWorkMode.ON)
+        assert len(master.received_modify) == 1
+        mg = master.received_modify[0]
+        assert mg.group_id == GROUP_ID
+        assert mg.led_mode == LedWorkMode.ON
+        assert not mg.HasField("buzzer_mode")
+        assert not mg.HasField("remote")
+        assert mg.mask == MODIFY_GROUP_LED_MASK
+        assert master.led_mode == LedWorkMode.ON
+        assert len(pushes) == 0  # LED/buzzer writes do not type-6 push
+
+        await client.set_group_led_buzzer(
+            GROUP_ID,
+            led_mode=LedWorkMode.ON,
+            buzzer_mode=BuzzerWorkMode.OFF,
+        )
+        mg2 = master.received_modify[1]
+        assert mg2.mask == MODIFY_GROUP_LED_BUZZER_MASK
+        assert mg2.led_mode == LedWorkMode.ON
+        assert mg2.buzzer_mode == BuzzerWorkMode.OFF
+
+        detail2 = await client.get_group_detail(GROUP_ID)
+        assert detail2.led_mode is LedWorkMode.ON
+        assert detail2.buzzer_mode is BuzzerWorkMode.OFF
+
+        with pytest.raises(ValueError, match="led_mode and/or buzzer_mode"):
+            await client.set_group_led_buzzer(GROUP_ID)
 
 
 async def test_client_concurrent_rpcs_correlate_out_of_order(

@@ -57,7 +57,7 @@ class GroupState(_message.Message):
     def __init__(self, remote: _Optional[_Union[RemoteControl, _Mapping]] = ..., group_id: _Optional[int] = ...) -> None: ...
 
 class Rpc(_message.Message):
-    __slots__ = ("location_id", "request_id", "reserved", "source_node", "dest_node", "unix_seconds", "direction", "master_info", "telemetry", "modify_device", "ack", "slave_ping", "group_list_request", "group_list", "device_list_request", "device_list", "modify_group", "network_hash_request", "network_hash", "time_config_request", "time_config")
+    __slots__ = ("location_id", "request_id", "reserved", "source_node", "dest_node", "unix_seconds", "direction", "master_info", "telemetry", "modify_device", "ack", "slave_ping", "group_list_request", "group_list", "device_list_request", "device_list", "modify_group", "group_detail_request", "group_detail", "network_hash_request", "network_hash", "time_config_request", "time_config")
     LOCATION_ID_FIELD_NUMBER: _ClassVar[int]
     REQUEST_ID_FIELD_NUMBER: _ClassVar[int]
     RESERVED_FIELD_NUMBER: _ClassVar[int]
@@ -75,6 +75,8 @@ class Rpc(_message.Message):
     DEVICE_LIST_REQUEST_FIELD_NUMBER: _ClassVar[int]
     DEVICE_LIST_FIELD_NUMBER: _ClassVar[int]
     MODIFY_GROUP_FIELD_NUMBER: _ClassVar[int]
+    GROUP_DETAIL_REQUEST_FIELD_NUMBER: _ClassVar[int]
+    GROUP_DETAIL_FIELD_NUMBER: _ClassVar[int]
     NETWORK_HASH_REQUEST_FIELD_NUMBER: _ClassVar[int]
     NETWORK_HASH_FIELD_NUMBER: _ClassVar[int]
     TIME_CONFIG_REQUEST_FIELD_NUMBER: _ClassVar[int]
@@ -96,11 +98,13 @@ class Rpc(_message.Message):
     device_list_request: PageQuery
     device_list: DeviceList
     modify_group: ModifyGroup
+    group_detail_request: GroupDetailRequest
+    group_detail: GroupDetail
     network_hash_request: Empty
     network_hash: NetworkHash
     time_config_request: Empty
     time_config: TimeConfig
-    def __init__(self, location_id: _Optional[int] = ..., request_id: _Optional[int] = ..., reserved: _Optional[int] = ..., source_node: _Optional[int] = ..., dest_node: _Optional[int] = ..., unix_seconds: _Optional[int] = ..., direction: _Optional[int] = ..., master_info: _Optional[_Union[MasterInfo, _Mapping]] = ..., telemetry: _Optional[_Union[Telemetry, _Mapping]] = ..., modify_device: _Optional[_Union[ModifyDevice, _Mapping]] = ..., ack: _Optional[_Union[Ack, _Mapping]] = ..., slave_ping: _Optional[_Union[SlavePing, _Mapping]] = ..., group_list_request: _Optional[_Union[PageQuery, _Mapping]] = ..., group_list: _Optional[_Union[GroupList, _Mapping]] = ..., device_list_request: _Optional[_Union[PageQuery, _Mapping]] = ..., device_list: _Optional[_Union[DeviceList, _Mapping]] = ..., modify_group: _Optional[_Union[ModifyGroup, _Mapping]] = ..., network_hash_request: _Optional[_Union[Empty, _Mapping]] = ..., network_hash: _Optional[_Union[NetworkHash, _Mapping]] = ..., time_config_request: _Optional[_Union[Empty, _Mapping]] = ..., time_config: _Optional[_Union[TimeConfig, _Mapping]] = ...) -> None: ...
+    def __init__(self, location_id: _Optional[int] = ..., request_id: _Optional[int] = ..., reserved: _Optional[int] = ..., source_node: _Optional[int] = ..., dest_node: _Optional[int] = ..., unix_seconds: _Optional[int] = ..., direction: _Optional[int] = ..., master_info: _Optional[_Union[MasterInfo, _Mapping]] = ..., telemetry: _Optional[_Union[Telemetry, _Mapping]] = ..., modify_device: _Optional[_Union[ModifyDevice, _Mapping]] = ..., ack: _Optional[_Union[Ack, _Mapping]] = ..., slave_ping: _Optional[_Union[SlavePing, _Mapping]] = ..., group_list_request: _Optional[_Union[PageQuery, _Mapping]] = ..., group_list: _Optional[_Union[GroupList, _Mapping]] = ..., device_list_request: _Optional[_Union[PageQuery, _Mapping]] = ..., device_list: _Optional[_Union[DeviceList, _Mapping]] = ..., modify_group: _Optional[_Union[ModifyGroup, _Mapping]] = ..., group_detail_request: _Optional[_Union[GroupDetailRequest, _Mapping]] = ..., group_detail: _Optional[_Union[GroupDetail, _Mapping]] = ..., network_hash_request: _Optional[_Union[Empty, _Mapping]] = ..., network_hash: _Optional[_Union[NetworkHash, _Mapping]] = ..., time_config_request: _Optional[_Union[Empty, _Mapping]] = ..., time_config: _Optional[_Union[TimeConfig, _Mapping]] = ...) -> None: ...
 
 class Empty(_message.Message):
     __slots__ = ()
@@ -379,11 +383,51 @@ class ModifyDevice(_message.Message):
     def __init__(self, reverse_flow: bool = ..., mask: _Optional[int] = ...) -> None: ...
 
 class ModifyGroup(_message.Message):
-    __slots__ = ("group_id", "remote", "mask")
+    __slots__ = ("group_id", "led_mode", "buzzer_mode", "remote", "mask")
     GROUP_ID_FIELD_NUMBER: _ClassVar[int]
+    LED_MODE_FIELD_NUMBER: _ClassVar[int]
+    BUZZER_MODE_FIELD_NUMBER: _ClassVar[int]
     REMOTE_FIELD_NUMBER: _ClassVar[int]
     MASK_FIELD_NUMBER: _ClassVar[int]
     group_id: int
+    led_mode: int
+    buzzer_mode: int
     remote: RemoteControl
     mask: int
-    def __init__(self, group_id: _Optional[int] = ..., remote: _Optional[_Union[RemoteControl, _Mapping]] = ..., mask: _Optional[int] = ...) -> None: ...
+    def __init__(self, group_id: _Optional[int] = ..., led_mode: _Optional[int] = ..., buzzer_mode: _Optional[int] = ..., remote: _Optional[_Union[RemoteControl, _Mapping]] = ..., mask: _Optional[int] = ...) -> None: ...
+
+class GroupDetailRequest(_message.Message):
+    __slots__ = ("group_id",)
+    GROUP_ID_FIELD_NUMBER: _ClassVar[int]
+    group_id: int
+    def __init__(self, group_id: _Optional[int] = ...) -> None: ...
+
+class GroupDetail(_message.Message):
+    __slots__ = ("schedule_a", "enable_schedule", "name", "remote", "led_mode", "buzzer_mode", "profile", "changed_at", "group_id", "schedule_b", "live_cycle_a", "live_cycle_b", "trailing")
+    SCHEDULE_A_FIELD_NUMBER: _ClassVar[int]
+    ENABLE_SCHEDULE_FIELD_NUMBER: _ClassVar[int]
+    NAME_FIELD_NUMBER: _ClassVar[int]
+    REMOTE_FIELD_NUMBER: _ClassVar[int]
+    LED_MODE_FIELD_NUMBER: _ClassVar[int]
+    BUZZER_MODE_FIELD_NUMBER: _ClassVar[int]
+    PROFILE_FIELD_NUMBER: _ClassVar[int]
+    CHANGED_AT_FIELD_NUMBER: _ClassVar[int]
+    GROUP_ID_FIELD_NUMBER: _ClassVar[int]
+    SCHEDULE_B_FIELD_NUMBER: _ClassVar[int]
+    LIVE_CYCLE_A_FIELD_NUMBER: _ClassVar[int]
+    LIVE_CYCLE_B_FIELD_NUMBER: _ClassVar[int]
+    TRAILING_FIELD_NUMBER: _ClassVar[int]
+    schedule_a: bytes
+    enable_schedule: int
+    name: str
+    remote: RemoteControl
+    led_mode: int
+    buzzer_mode: int
+    profile: GroupProfile
+    changed_at: int
+    group_id: int
+    schedule_b: bytes
+    live_cycle_a: int
+    live_cycle_b: int
+    trailing: int
+    def __init__(self, schedule_a: _Optional[bytes] = ..., enable_schedule: _Optional[int] = ..., name: _Optional[str] = ..., remote: _Optional[_Union[RemoteControl, _Mapping]] = ..., led_mode: _Optional[int] = ..., buzzer_mode: _Optional[int] = ..., profile: _Optional[_Union[GroupProfile, _Mapping]] = ..., changed_at: _Optional[int] = ..., group_id: _Optional[int] = ..., schedule_b: _Optional[bytes] = ..., live_cycle_a: _Optional[int] = ..., live_cycle_b: _Optional[int] = ..., trailing: _Optional[int] = ...) -> None: ...

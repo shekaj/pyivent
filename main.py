@@ -9,6 +9,7 @@ import sys
 
 from pyivent import (
     DEFAULT_PORT,
+    BuzzerWorkMode,
     BypassRotation,
     Device,
     DeviceStatus,
@@ -17,6 +18,7 @@ from pyivent import (
     GroupStateUpdate,
     IVentClient,
     IVentError,
+    LedWorkMode,
     RemoteControl,
     SpecialMode,
     WorkModeFamily,
@@ -257,6 +259,86 @@ async def _mark_filter_cleaned_menu(
     return devices
 
 
+_LED_CHOICES: list[tuple[str, LedWorkMode]] = [
+    ("OFF", LedWorkMode.OFF),
+    ("ON", LedWorkMode.ON),
+    ("OFF / ERROR ON", LedWorkMode.OFF_WITH_ERR),
+]
+_BUZZER_CHOICES: list[tuple[str, BuzzerWorkMode]] = [
+    ("OFF", BuzzerWorkMode.OFF),
+    ("ON", BuzzerWorkMode.ON),
+    ("OFF / ERROR ON", BuzzerWorkMode.OFF_WITH_ERR),
+    ("ON / ERROR OFF", BuzzerWorkMode.ON_MUTE_ERR),
+]
+
+
+async def _pick_enum_choice[EnumT](
+    prompt: str,
+    choices: list[tuple[str, EnumT]],
+) -> EnumT | None:
+    for i, (label, _) in enumerate(choices, start=1):
+        print(f"    [{i}] {label}")
+    picked = await _pick_index(prompt, len(choices))
+    if picked is None:
+        return None
+    return choices[picked][1]
+
+
+async def _group_detail_menu(client: IVentClient, groups: list[Group]) -> None:
+    if not groups:
+        print("  No groups loaded. Refresh first.")
+        return
+    _print_groups(groups)
+    picked = await _pick_index("Group # for detail (empty cancels): ", len(groups))
+    if picked is None:
+        return
+    group = groups[picked]
+    detail = await client.get_group_detail(group.id)
+    led = getattr(detail.led_mode, "name", str(detail.led_mode))
+    buzzer = getattr(detail.buzzer_mode, "name", str(detail.buzzer_mode))
+    print(
+        f"  {detail.name} (0x{detail.id:08x}): "
+        f"led={led} | buzzer={buzzer} | "
+        f"enable_schedule={detail.enable_schedule} | "
+        f"changed_at={detail.changed_at} | "
+        f"cycles={detail.live_cycle_a}/{detail.live_cycle_b}s"
+    )
+    print(f"  remote: {_format_remote(detail.remote)}")
+
+
+async def _set_group_led_buzzer_menu(
+    client: IVentClient,
+    groups: list[Group],
+) -> None:
+    if not groups:
+        print("  No groups loaded. Refresh first.")
+        return
+    _print_groups(groups)
+    picked = await _pick_index("Group # (empty cancels): ", len(groups))
+    if picked is None:
+        return
+    group = groups[picked]
+    detail = await client.get_group_detail(group.id)
+    print(
+        f"  Current: led={getattr(detail.led_mode, 'name', detail.led_mode)} "
+        f"buzzer={getattr(detail.buzzer_mode, 'name', detail.buzzer_mode)}"
+    )
+    print("  LED (empty keeps current):")
+    led = await _pick_enum_choice("  LED # (empty skips): ", _LED_CHOICES)
+    print("  Buzzer (empty keeps current):")
+    buzzer = await _pick_enum_choice("  Buzzer # (empty skips): ", _BUZZER_CHOICES)
+    if led is None and buzzer is None:
+        print("  Nothing to write.")
+        return
+    print(f"  Writing led={led} buzzer={buzzer}...")
+    await client.set_group_led_buzzer(group.id, led_mode=led, buzzer_mode=buzzer)
+    updated = await client.get_group_detail(group.id)
+    print(
+        f"  Now: led={getattr(updated.led_mode, 'name', updated.led_mode)} "
+        f"buzzer={getattr(updated.buzzer_mode, 'name', updated.buzzer_mode)}"
+    )
+
+
 async def _set_device_reverse_flow_menu(
     client: IVentClient,
     devices: list[Device],
@@ -328,6 +410,8 @@ async def _repl(client: IVentClient) -> None:
                 "  [8] Set group remote\n"
                 "  [9] Set device reverse_flow\n"
                 "  [a] Mark filter cleaned\n"
+                "  [b] Group detail (LED/buzzer)\n"
+                "  [c] Set group LED/buzzer\n"
                 "  [0] Quit"
             )
             choice = await _ask("> ")
@@ -387,6 +471,10 @@ async def _repl(client: IVentClient) -> None:
                     devices = await _mark_filter_cleaned_menu(
                         client, devices, groups_by_id
                     )
+                elif choice in {"b", "B"}:
+                    await _group_detail_menu(client, groups)
+                elif choice in {"c", "C"}:
+                    await _set_group_led_buzzer_menu(client, groups)
                 else:
                     print("  Unknown choice.")
             except IVentError as err:

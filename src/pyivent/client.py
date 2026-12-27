@@ -17,6 +17,7 @@ from pyivent.codec import (
     decode_datagram,
     device_list_from_proto,
     encode_device_list_request,
+    encode_group_detail_request,
     encode_group_list_request,
     encode_master_info_request,
     encode_modify_device_request,
@@ -25,6 +26,7 @@ from pyivent.codec import (
     encode_seek,
     encode_slave_ping_request,
     encode_time_config_request,
+    group_detail_from_proto,
     group_list_from_proto,
     group_state_from_proto,
     hello_from_proto,
@@ -39,10 +41,13 @@ from pyivent.exceptions import (
 )
 from pyivent.models import (
     DEFAULT_PORT,
+    BuzzerWorkMode,
     Device,
     Group,
+    GroupDetail,
     GroupStateUpdate,
     Hello,
+    LedWorkMode,
     MasterInfo,
     RemoteControl,
     SlavePingFlag,
@@ -249,6 +254,21 @@ class IVentClient:
         )
         return device_list_from_proto(rpc.device_list)
 
+    async def get_group_detail(self, group_id: int) -> GroupDetail:
+        """Fetch one group's detail including LED/buzzer (0x0113)."""
+        rpc = await self._rpc_call(
+            build_request=lambda req_id, mac, now: encode_group_detail_request(
+                location_id=self.location_id,
+                request_id=req_id,
+                master_mac=mac,
+                unix_seconds=now,
+                group_id=group_id,
+            ),
+            expected_type=MessageType.GROUP_DETAIL_RESP,
+            expected_body="group_detail",
+        )
+        return group_detail_from_proto(rpc.group_detail)
+
     async def get_network_hash(self) -> int:
         """Fetch the location's LAN network_hash (0x0117)."""
         rpc = await self._rpc_call(
@@ -287,6 +307,32 @@ class IVentClient:
                 unix_seconds=now,
                 group_id=group_id,
                 remote=remote,
+            ),
+            expected_type=MessageType.ACK_RESP,
+            expected_body="ack",
+        )
+        if rpc.ack.status != 0:
+            raise IVentAckError(rpc.ack.status)
+
+    async def set_group_led_buzzer(
+        self,
+        group_id: int,
+        *,
+        led_mode: LedWorkMode | int | None = None,
+        buzzer_mode: BuzzerWorkMode | int | None = None,
+    ) -> None:
+        """Write a group's LED and/or buzzer mode (0x1112) and wait for Ack."""
+        if led_mode is None and buzzer_mode is None:
+            raise ValueError("Provide led_mode and/or buzzer_mode")
+        rpc = await self._rpc_call(
+            build_request=lambda req_id, mac, now: encode_modify_group_request(
+                location_id=self.location_id,
+                request_id=req_id,
+                master_mac=mac,
+                unix_seconds=now,
+                group_id=group_id,
+                led_mode=None if led_mode is None else int(led_mode),
+                buzzer_mode=None if buzzer_mode is None else int(buzzer_mode),
             ),
             expected_type=MessageType.ACK_RESP,
             expected_body="ack",

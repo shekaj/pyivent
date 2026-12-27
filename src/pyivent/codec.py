@@ -11,16 +11,22 @@ from pyivent._proto import ivent_pb2
 from pyivent.exceptions import IVentProtocolError
 from pyivent.models import (
     MODIFY_DEVICE_REVERSE_FLOW_MASK,
+    MODIFY_GROUP_BUZZER_MASK,
+    MODIFY_GROUP_LED_BUZZER_MASK,
+    MODIFY_GROUP_LED_MASK,
     MODIFY_GROUP_REMOTE_MASK,
+    BuzzerWorkMode,
     BypassRotation,
     Device,
     DeviceStatus,
     FanSpeed,
     FirmwareVersion,
     Group,
+    GroupDetail,
     GroupProfile,
     GroupStateUpdate,
     Hello,
+    LedWorkMode,
     MasterInfo,
     RemoteControl,
     SlavePingFlag,
@@ -46,6 +52,7 @@ class MessageType(IntEnum):
     TELEMETRY_REQ = 0x0102
     GROUP_LIST_REQ = 0x010B
     DEVICE_LIST_REQ = 0x010C
+    GROUP_DETAIL_REQ = 0x0113
     NETWORK_HASH_REQ = 0x0117
     TIME_CONFIG_REQ = 0x0119
     MODIFY_DEVICE_REQ = 0x1106
@@ -56,6 +63,7 @@ class MessageType(IntEnum):
     TELEMETRY_RESP = 0x8102
     GROUP_LIST_RESP = 0x810B
     DEVICE_LIST_RESP = 0x810C
+    GROUP_DETAIL_RESP = 0x8113
     NETWORK_HASH_RESP = 0x8117
     TIME_CONFIG_RESP = 0x8119
     ACK_RESP = 0x81FF
@@ -211,6 +219,26 @@ def encode_device_list_request(
     return datagram.SerializeToString()
 
 
+def encode_group_detail_request(
+    *,
+    location_id: int,
+    request_id: int,
+    master_mac: str,
+    unix_seconds: int,
+    group_id: int,
+) -> bytes:
+    """Build a 0x0113 GroupDetail request datagram."""
+    datagram = _new_rpc_datagram(
+        MessageType.GROUP_DETAIL_REQ,
+        location_id=location_id,
+        request_id=request_id,
+        dest_mac=master_mac,
+        unix_seconds=unix_seconds,
+    )
+    datagram.rpc.group_detail_request.group_id = group_id
+    return datagram.SerializeToString()
+
+
 def encode_network_hash_request(
     *,
     location_id: int,
@@ -335,6 +363,31 @@ def remote_control_from_proto(msg: ivent_pb2.RemoteControl) -> RemoteControl:
     )
 
 
+def modify_group_settings_mask(
+    *,
+    remote: bool = False,
+    led: bool = False,
+    buzzer: bool = False,
+) -> int:
+    """Build ModifyGroup.mask for written fields (always includes group_id)."""
+    if remote and not led and not buzzer:
+        return MODIFY_GROUP_REMOTE_MASK
+    if led and buzzer and not remote:
+        return MODIFY_GROUP_LED_BUZZER_MASK
+    if led and not buzzer and not remote:
+        return MODIFY_GROUP_LED_MASK
+    if buzzer and not led and not remote:
+        return MODIFY_GROUP_BUZZER_MASK
+    mask = 0x2  # group_id
+    if remote:
+        mask |= 0x100
+    if led:
+        mask |= 0x40
+    if buzzer:
+        mask |= 0x80
+    return mask
+
+
 def encode_modify_group_request(
     *,
     location_id: int,
@@ -342,10 +395,20 @@ def encode_modify_group_request(
     master_mac: str,
     unix_seconds: int,
     group_id: int,
-    remote: RemoteControl,
-    mask: int = MODIFY_GROUP_REMOTE_MASK,
+    remote: RemoteControl | None = None,
+    led_mode: int | None = None,
+    buzzer_mode: int | None = None,
+    mask: int | None = None,
 ) -> bytes:
-    """Build a 0x1112 ModifyGroup request datagram."""
+    """Build a 0x1112 ModifyGroup request (remote and/or LED/buzzer)."""
+    if remote is None and led_mode is None and buzzer_mode is None:
+        raise ValueError("ModifyGroup requires remote, led_mode, and/or buzzer_mode")
+    if mask is None:
+        mask = modify_group_settings_mask(
+            remote=remote is not None,
+            led=led_mode is not None,
+            buzzer=buzzer_mode is not None,
+        )
     datagram = _new_rpc_datagram(
         MessageType.MODIFY_GROUP_REQ,
         location_id=location_id,
@@ -354,7 +417,12 @@ def encode_modify_group_request(
         unix_seconds=unix_seconds,
     )
     datagram.rpc.modify_group.group_id = group_id
-    datagram.rpc.modify_group.remote.CopyFrom(remote_control_to_proto(remote))
+    if remote is not None:
+        datagram.rpc.modify_group.remote.CopyFrom(remote_control_to_proto(remote))
+    if led_mode is not None:
+        datagram.rpc.modify_group.led_mode = int(led_mode)
+    if buzzer_mode is not None:
+        datagram.rpc.modify_group.buzzer_mode = int(buzzer_mode)
     datagram.rpc.modify_group.mask = mask
     return datagram.SerializeToString()
 
@@ -412,6 +480,25 @@ def group_list_from_proto(msg: ivent_pb2.GroupList) -> list[Group]:
         )
         for group in msg.groups
     ]
+
+
+def group_detail_from_proto(msg: ivent_pb2.GroupDetail) -> GroupDetail:
+    """Convert a wire GroupDetail message into a GroupDetail domain object."""
+    return GroupDetail(
+        id=msg.group_id,
+        name=msg.name,
+        remote=remote_control_from_proto(msg.remote),
+        led_mode=_coerce_enum(LedWorkMode, msg.led_mode),
+        buzzer_mode=_coerce_enum(BuzzerWorkMode, msg.buzzer_mode),
+        enable_schedule=bool(msg.enable_schedule),
+        profile=(
+            group_profile_from_proto(msg.profile) if msg.HasField("profile") else None
+        ),
+        changed_at=msg.changed_at,
+        live_cycle_a=msg.live_cycle_a,
+        live_cycle_b=msg.live_cycle_b,
+        trailing=msg.trailing,
+    )
 
 
 def device_list_from_proto(msg: ivent_pb2.DeviceList) -> list[Device]:

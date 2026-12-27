@@ -11,6 +11,7 @@ from pyivent.codec import (
     decode_datagram,
     device_list_from_proto,
     encode_device_list_request,
+    encode_group_detail_request,
     encode_group_list_request,
     encode_master_info_request,
     encode_modify_device_request,
@@ -20,6 +21,7 @@ from pyivent.codec import (
     encode_slave_ping_request,
     encode_time_config_request,
     fixed32_to_ipv4,
+    group_detail_from_proto,
     group_list_from_proto,
     group_state_from_proto,
     hello_from_proto,
@@ -34,11 +36,16 @@ from pyivent.codec import (
 from pyivent.exceptions import IVentProtocolError
 from pyivent.models import (
     MODIFY_DEVICE_REVERSE_FLOW_MASK,
+    MODIFY_GROUP_BUZZER_MASK,
+    MODIFY_GROUP_LED_BUZZER_MASK,
+    MODIFY_GROUP_LED_MASK,
     MODIFY_GROUP_REMOTE_MASK,
+    BuzzerWorkMode,
     BypassRotation,
     DeviceStatus,
     FanSpeed,
     FirmwareVersion,
+    LedWorkMode,
     RemoteControl,
     SlavePingFlag,
     SpecialMode,
@@ -250,6 +257,93 @@ def test_modify_group_request_encodes_explicit_zeros_and_mask() -> None:
     assert mg.remote.HasField("special_mode_ends_at")
     assert mg.remote.special_mode_ends_at == 0
     assert remote_control_from_proto(mg.remote) == remote
+
+
+def test_modify_group_led_buzzer_and_group_detail() -> None:
+    led_raw = encode_modify_group_request(
+        location_id=LOCATION_ID,
+        request_id=7,
+        master_mac=MASTER_MAC,
+        unix_seconds=1700000007,
+        group_id=GROUP_ID,
+        led_mode=LedWorkMode.ON,
+    )
+    led_dg = decode_datagram(led_raw)
+    assert led_dg.rpc.modify_group.led_mode == LedWorkMode.ON
+    assert not led_dg.rpc.modify_group.HasField("buzzer_mode")
+    assert not led_dg.rpc.modify_group.HasField("remote")
+    assert led_dg.rpc.modify_group.mask == MODIFY_GROUP_LED_MASK
+
+    buz_raw = encode_modify_group_request(
+        location_id=LOCATION_ID,
+        request_id=8,
+        master_mac=MASTER_MAC,
+        unix_seconds=1700000008,
+        group_id=GROUP_ID,
+        buzzer_mode=BuzzerWorkMode.OFF,
+    )
+    assert decode_datagram(buz_raw).rpc.modify_group.mask == MODIFY_GROUP_BUZZER_MASK
+
+    both_raw = encode_modify_group_request(
+        location_id=LOCATION_ID,
+        request_id=9,
+        master_mac=MASTER_MAC,
+        unix_seconds=1700000009,
+        group_id=GROUP_ID,
+        led_mode=LedWorkMode.ON,
+        buzzer_mode=BuzzerWorkMode.OFF,
+    )
+    both = decode_datagram(both_raw).rpc.modify_group
+    assert both.mask == MODIFY_GROUP_LED_BUZZER_MASK
+    assert both.led_mode == LedWorkMode.ON
+    assert both.buzzer_mode == BuzzerWorkMode.OFF
+
+    with pytest.raises(ValueError, match="requires remote"):
+        encode_modify_group_request(
+            location_id=LOCATION_ID,
+            request_id=10,
+            master_mac=MASTER_MAC,
+            unix_seconds=1700000010,
+            group_id=GROUP_ID,
+        )
+
+    detail_req = encode_group_detail_request(
+        location_id=LOCATION_ID,
+        request_id=11,
+        master_mac=MASTER_MAC,
+        unix_seconds=1700000011,
+        group_id=GROUP_ID,
+    )
+    req_dg = decode_datagram(detail_req)
+    assert req_dg.type == int(MessageType.GROUP_DETAIL_REQ)
+    assert req_dg.rpc.group_detail_request.group_id == GROUP_ID
+
+    detail = group_detail_from_proto(
+        ivent_pb2.GroupDetail(
+            enable_schedule=1,
+            name="Bedrooms",
+            remote=ivent_pb2.RemoteControl(
+                special_mode=0,
+                work_mode=16,
+                bypass_rotation=1,
+                remote_control_work_mode=1,
+                remote_control_speed=1,
+                special_mode_ends_at=0,
+            ),
+            led_mode=1,
+            buzzer_mode=0,
+            changed_at=1798392692,
+            group_id=GROUP_ID,
+            live_cycle_a=65,
+            live_cycle_b=65,
+            trailing=0,
+        )
+    )
+    assert detail.name == "Bedrooms"
+    assert detail.led_mode is LedWorkMode.ON
+    assert detail.buzzer_mode is BuzzerWorkMode.OFF
+    assert detail.enable_schedule is True
+    assert detail.changed_at == 1798392692
 
 
 def test_response_and_announce_decoders() -> None:
